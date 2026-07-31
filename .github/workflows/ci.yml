@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            fastpay-admin/package-lock.json
+            fastpay-merchant/package-lock.json
+
+      - name: Verify server
+        working-directory: fastpay-server
+        run: mvn --batch-mode verify
+
+      - name: Verify demo
+        working-directory: fastpay-demo
+        run: mvn --batch-mode verify
+
+      - name: Build admin
+        working-directory: fastpay-admin
+        run: |
+          npm ci
+          npm run build
+
+      - name: Build merchant
+        working-directory: fastpay-merchant
+        run: |
+          npm ci
+          npm run build

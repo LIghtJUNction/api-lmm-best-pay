@@ -1,0 +1,22 @@
+[Unit]
+Description=FAST Pay integration demo
+After=network-online.target fastpay-server.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=fastpay-demo
+Group=fastpay-demo
+WorkingDirectory=/opt/fastpay/demo
+EnvironmentFile=/etc/fastpay/demo.env
+ExecStart=/usr/lib/jvm/java-17-openjdk/bin/java -jar /opt/fastpay/lib/fastpay-demo.jar
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/fastpay/demo/logs
+
+[Install]
+WantedBy=multi-user.target

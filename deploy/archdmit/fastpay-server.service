@@ -1,0 +1,22 @@
+[Unit]
+Description=FAST Pay server
+After=network-online.target mariadb.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=fastpay-server
+Group=fastpay-server
+WorkingDirectory=/opt/fastpay/server
+EnvironmentFile=/etc/fastpay/server.env
+ExecStart=/usr/lib/jvm/java-17-openjdk/bin/java -jar /opt/fastpay/lib/fastpay-server.jar
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/fastpay/server/logs
+
+[Install]
+WantedBy=multi-user.target

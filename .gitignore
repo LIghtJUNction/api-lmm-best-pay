@@ -1,0 +1,39 @@
+# Java
+*.class
+*.ear
+target/
+*.log
+
+# IDE
+.idea/
+.vscode/
+*.iml
+*.ipr
+*.iws
+.svn/
+rebel.xml
+.rebel-remote.xml.*
+.settings/
+/bin
+.project
+.classpath
+.factorypath
+.tgitconfig
+.springBeans
+
+# Frontend
+node_modules/
+dist/
+.vite/
+
+# Local runtime and secrets
+.env
+.env.*
+!.env.example
+logs/
+*.pid
+
+# OS and agent working files
+.DS_Store
+Thumbs.db
+SWAP.md
