@@ -1,4 +1,4 @@
-//! Java-compatible API envelopes.
+//! Legacy-compatible API envelopes.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -29,12 +29,12 @@ impl<T> ApiResponse<T> {
         }
     }
 
-    /// Creates a business-error response matching the Java service.
+    /// Creates a business-error response matching the legacy service.
     pub fn error(message: impl Into<String>) -> Self {
         Self::failure(500, message)
     }
 
-    /// Creates a failure response with a Java-compatible application code.
+    /// Creates a failure response with a legacy-compatible application code.
     pub fn failure(code: u16, message: impl Into<String>) -> Self {
         Self {
             code,

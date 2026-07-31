@@ -64,6 +64,7 @@ pub async fn build_app_with_pool(
         .route("/api", get(index))
         .route("/api/", get(index))
         .route("/api/health", get(health))
+        .route("/api/info", get(info))
         .merge(pay_routes())
         .merge(notify_routes())
         .merge(websocket_routes());
@@ -87,6 +88,24 @@ async fn index() -> axum::Json<serde_json::Value> {
 
 async fn health() -> axum::Json<serde_json::Value> {
     axum::Json(serde_json::json!({"status": "UP"}))
+}
+
+async fn info() -> axum::Json<crate::response::ApiResponse<serde_json::Value>> {
+    axum::Json(crate::response::ApiResponse::success(serde_json::json!({
+        "name": "Fast 易支付",
+        "description": "个人免签支付平台 API",
+        "version": env!("CARGO_PKG_VERSION"),
+        "runtime": "rust",
+        "database": "sqlite",
+        "endpoints": {
+            "管理后台登录": "POST /api/admin/login",
+            "管理后台控制台": "GET /api/admin/dashboard",
+            "商户登录": "POST /api/merchant/login",
+            "商户控制台": "GET /api/merchant/dashboard",
+            "创建支付订单": "POST /api/pay/create",
+            "查询订单": "GET /api/pay/query"
+        }
+    })))
 }
 pub mod auth;
 pub mod backoffice;

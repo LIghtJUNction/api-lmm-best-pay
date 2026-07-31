@@ -3,13 +3,13 @@
  */
 
 // 变量定义
-$primary-color: #409eff;
+$primary-color: #d97757;
 $success-color: #67c23a;
 $warning-color: #e6a23c;
 $danger-color: #f56c6c;
 $info-color: #909399;
 
-$bg-color: #f5f7fa;
+$bg-color: #faf9f5;
 $sidebar-bg: #304156;
 $sidebar-active-bg: #1890ff;
 
@@ -24,6 +24,7 @@ html, body, #app {
   width: 100%;
   height: 100%;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  color: #141413;
 }
 
 // 滚动条美化
@@ -52,8 +53,8 @@ html, body, #app {
 .admin-sidebar {
   width: 220px;
   height: 100%;
-  background: #fff;
-  border-right: 1px solid #e8e8e8;
+  background: #bcd1ca;
+  border-right: 2px solid #141413;
   transition: width 0.3s;
   overflow: hidden;
   display: flex;
@@ -69,7 +70,7 @@ html, body, #app {
     align-items: center;
     justify-content: center;
     padding: 0 16px;
-    border-bottom: 1px solid #f0f0f0;
+    border-bottom: 2px solid #141413;
 
     .logo-icon {
       width: 32px;
@@ -82,9 +83,10 @@ html, body, #app {
 
     .logo-text {
       margin-left: 12px;
-      color: #333;
+      color: #141413;
       font-size: 18px;
-      font-weight: 600;
+      font-weight: 750;
+      letter-spacing: -0.03em;
       white-space: nowrap;
     }
   }
@@ -98,14 +100,15 @@ html, body, #app {
 
     .el-menu-item {
       margin: 4px 0;
-      border-radius: 8px;
+      border: 1.5px solid transparent;
+      border-radius: 48% 52% 46% 54% / 54% 45% 55% 46%;
       height: 44px;
       line-height: 44px;
-      color: #606266;
+      color: #141413;
       
       &:hover {
-        background: #f5f7fa;
-        color: #3b82f6;
+        background: rgba(250, 249, 245, 0.6);
+        color: #141413;
       }
 
       .el-icon {
@@ -115,15 +118,16 @@ html, body, #app {
     }
 
     .el-menu-item.is-active {
-      background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%);
-      color: #3b82f6;
-      font-weight: 500;
+      background: #faf9f5;
+      border-color: #141413;
+      color: #141413;
+      font-weight: 700;
     }
   }
 
   .sidebar-footer {
     padding: 16px;
-    border-top: 1px solid #f0f0f0;
+    border-top: 2px solid #141413;
     text-align: center;
 
     .author-text {
@@ -145,8 +149,9 @@ html, body, #app {
 // 顶部导航
 .admin-header {
   height: 60px;
-  background: #fff;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+  background: #faf9f5;
+  border-bottom: 2px solid #141413;
+  box-shadow: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -194,7 +199,8 @@ html, body, #app {
         width: 32px;
         height: 32px;
         border-radius: 50%;
-        background: linear-gradient(135deg, #93c5fd 0%, #60a5fa 100%);
+        background: #d97757;
+        border: 2px solid #141413;
         display: flex;
         align-items: center;
         justify-content: center;
@@ -216,6 +222,9 @@ html, body, #app {
   flex: 1;
   padding: 20px;
   overflow-y: auto;
+  background-color: #faf9f5;
+  background-image: radial-gradient(rgba(20, 20, 19, 0.11) 0.7px, transparent 0.7px);
+  background-size: 18px 18px;
 }
 
 // 页面标题
@@ -237,9 +246,10 @@ html, body, #app {
 
 // 卡片样式
 .page-card {
-  background: #fff;
-  border-radius: 8px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+  background: #faf9f5;
+  border: 1.5px solid #141413;
+  border-radius: 18px 13px 20px 14px;
+  box-shadow: none;
   
   .card-header {
     padding: 16px 20px;

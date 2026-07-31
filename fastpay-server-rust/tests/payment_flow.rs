@@ -68,6 +68,37 @@ async fn test_app() -> (axum::Router, TempDir) {
 }
 
 #[tokio::test]
+async fn service_info_should_report_the_rust_sqlite_runtime() {
+    let (app, _directory) = test_app().await;
+    let response = app
+        .oneshot(
+            Request::get("/fastpay-server/api/info")
+                .body(Body::empty())
+                .unwrap_or_else(|error| panic!("request should build: {error}")),
+        )
+        .await
+        .unwrap_or_else(|error| panic!("request should complete: {error}"));
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let body = response
+        .into_body()
+        .collect()
+        .await
+        .unwrap_or_else(|error| panic!("response should read: {error}"))
+        .to_bytes();
+    let json: Value = serde_json::from_slice(&body)
+        .unwrap_or_else(|error| panic!("response should be JSON: {error}"));
+
+    assert_eq!(json["code"], 200);
+    assert_eq!(json["data"]["runtime"], "rust");
+    assert_eq!(json["data"]["database"], "sqlite");
+    assert_eq!(
+        json["data"]["endpoints"]["创建支付订单"],
+        "POST /api/pay/create"
+    );
+}
+
+#[tokio::test]
 async fn create_order_should_return_at_least_ten_minutes_of_ttl() {
     let (app, _directory) = test_app().await;
     let timestamp = chrono::Utc::now().timestamp();

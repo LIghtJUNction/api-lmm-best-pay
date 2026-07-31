@@ -1,25 +1,10 @@
-# Java
-*.class
-*.ear
+# Build outputs
 target/
 *.log
 
 # IDE
 .idea/
 .vscode/
-*.iml
-*.ipr
-*.iws
-.svn/
-rebel.xml
-.rebel-remote.xml.*
-.settings/
-/bin
-.project
-.classpath
-.factorypath
-.tgitconfig
-.springBeans
 
 # Frontend
 node_modules/

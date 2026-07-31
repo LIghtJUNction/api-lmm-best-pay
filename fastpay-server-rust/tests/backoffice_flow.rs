@@ -104,7 +104,7 @@ async fn default_admin_should_log_in_and_access_dashboard() {
 }
 
 #[tokio::test]
-async fn admin_merchant_page_should_accept_java_compatible_query_parameters() {
+async fn admin_merchant_page_should_accept_legacy_query_parameters() {
     let (app, _pool, _directory) = test_app().await;
     let token = login(app.clone(), "/api/admin/login", "admin", "test-password").await;
 

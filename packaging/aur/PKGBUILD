@@ -1,86 +1,58 @@
 pkgname=api-lmm-best-pay
-pkgver=1.0.0
-pkgrel=4
-pkgdesc='Self-hosted personal payment platform with Spring Boot services and Vue frontends'
-arch=('any')
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Self-hosted Rust and SQLite personal payment platform with Vue frontends'
+arch=('x86_64')
 url='https://github.com/LIghtJUNction/api-lmm-best-pay'
 license=('MIT')
-depends=('jre17-openjdk-headless' 'mariadb' 'nginx' 'systemd')
-makedepends=('jdk17-openjdk' 'maven' 'nodejs' 'npm')
+depends=('gcc-libs' 'glibc' 'nginx' 'systemd')
+makedepends=('cargo' 'git' 'nodejs' 'npm' 'python' 'rust>=1.85')
 conflicts=('api-lmm-best-pay-bin')
-backup=(
-    'etc/api-lmm-best-pay/server.env'
-    'etc/api-lmm-best-pay/demo.env'
-)
+backup=('etc/api-lmm-best-pay/server.env')
 install='api-lmm-best-pay.install'
 
-_commit='7039be10d11ac936bdbb34c093297ff44f8453ed'
 source=(
-    "${pkgname}-${_commit}.tar.gz::https://github.com/LIghtJUNction/api-lmm-best-pay/archive/${_commit}.tar.gz"
+    "${pkgname}::git+${url}.git#tag=v${pkgver}"
     'fastpay-server.service'
-    'fastpay-demo.service'
     'api-lmm-best-pay.sysusers'
     'api-lmm-best-pay.tmpfiles'
     'server.env'
-    'demo.env'
     'nginx.conf.example'
     'README.md'
 )
-sha256sums=(
-    'a93d875ec262a5c6125e395acde566de9c2bb5a944b2a47d311e3f079803a1ed'
-    '63e58fc932012932e78159b30585d18e6f1a3362e40b1274bf2c68656dc3ea34'
-    '662cfd7061a587fc2c358a505f673b4f131fba85e2c5125018d7747250a41bd6'
-    'a820ceb2323263c748bdc3999c638da148e2711fdb16b92127bb2ecef986908d'
-    '20438b2575794e9af7372446e1bb77e251c5023ed51c0937fd88baaadc1455f6'
-    'c0335cf45263f0670d50060c663d2334f9a9e4b9a44ed59309e6d72f50b146d2'
-    '532b265d8b7c56bd8c84361a11266da2e7190251b72b51e853f2c94642335e85'
-    'f0181037db7c397f16700e68816a7955ef62f2ca52074679b7e76fa051c53036'
-    '51eb4013b90276ce2df842f90f98b2854ec4eb9fe1887feb9068b1683b7afae0'
-)
+sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
 
 build() {
-    local upstream="${srcdir}/${pkgname}-${_commit}"
-    export JAVA_HOME='/usr/lib/jvm/java-17-openjdk'
-    export PATH="${JAVA_HOME}/bin:${PATH}"
+    cd "${srcdir}/${pkgname}/fastpay-server-rust"
+    cargo build --release --locked
 
-    cd "${upstream}/fastpay-server"
-    mvn --batch-mode -DskipTests package
-
-    cd "${upstream}/fastpay-demo"
-    mvn --batch-mode -DskipTests package
-
-    cd "${upstream}/fastpay-admin"
+    cd "${srcdir}/${pkgname}/fastpay-admin"
     npm ci --no-audit --no-fund
     npm run build
 
-    cd "${upstream}/fastpay-merchant"
+    cd "${srcdir}/${pkgname}/fastpay-merchant"
     npm ci --no-audit --no-fund
     npm run build
 }
 
 check() {
-    local upstream="${srcdir}/${pkgname}-${_commit}"
-    export JAVA_HOME='/usr/lib/jvm/java-17-openjdk'
-    export PATH="${JAVA_HOME}/bin:${PATH}"
+    cd "${srcdir}/${pkgname}/fastpay-server-rust"
+    cargo test --all-targets --locked
+    python -m unittest discover -s tools -p 'test_*.py'
 
-    cd "${upstream}/fastpay-server"
-    mvn --batch-mode test
-
-    cd "${upstream}/fastpay-demo"
-    mvn --batch-mode test
+    cd "${srcdir}/${pkgname}/fastpay-merchant"
+    npm test
 }
 
 package() {
-    local upstream="${srcdir}/${pkgname}-${_commit}"
+    local upstream="${srcdir}/${pkgname}"
     local appdir="${pkgdir}/usr/share/${pkgname}"
     local docdir="${pkgdir}/usr/share/doc/${pkgname}"
 
-    install -Dm644 "${upstream}/fastpay-server/target/fastpay-server-${pkgver}.jar" \
-        "${appdir}/fastpay-server.jar"
-    install -Dm644 "${upstream}/fastpay-demo/target/fastpay-demo-${pkgver}.jar" \
-        "${appdir}/fastpay-demo.jar"
-    install -Dm644 "${upstream}/fastpay-server/src/main/resources/db/init.sql" \
-        "${appdir}/db/init.sql"
+    install -Dm755 "${upstream}/fastpay-server-rust/target/release/fastpay-server" \
+        "${pkgdir}/usr/bin/fastpay-server"
+    install -Dm755 "${upstream}/fastpay-server-rust/tools/migrate_mysql_to_sqlite.py" \
+        "${appdir}/tools/migrate_mysql_to_sqlite.py"
 
     install -d "${appdir}/web/fastpay-admin" "${appdir}/web/fastpay-merchant"
     cp -a "${upstream}/fastpay-admin/dist/." "${appdir}/web/fastpay-admin/"
@@ -88,20 +60,14 @@ package() {
 
     install -Dm644 "${srcdir}/fastpay-server.service" \
         "${pkgdir}/usr/lib/systemd/system/fastpay-server.service"
-    install -Dm644 "${srcdir}/fastpay-demo.service" \
-        "${pkgdir}/usr/lib/systemd/system/fastpay-demo.service"
     install -Dm644 "${srcdir}/api-lmm-best-pay.sysusers" \
         "${pkgdir}/usr/lib/sysusers.d/${pkgname}.conf"
     install -Dm644 "${srcdir}/api-lmm-best-pay.tmpfiles" \
         "${pkgdir}/usr/lib/tmpfiles.d/${pkgname}.conf"
-
     install -Dm640 "${srcdir}/server.env" \
         "${pkgdir}/etc/${pkgname}/server.env"
-    install -Dm640 "${srcdir}/demo.env" \
-        "${pkgdir}/etc/${pkgname}/demo.env"
 
     install -Dm644 "${srcdir}/server.env" "${docdir}/server.env.example"
-    install -Dm644 "${srcdir}/demo.env" "${docdir}/demo.env.example"
     install -Dm644 "${srcdir}/nginx.conf.example" "${docdir}/nginx.conf.example"
     install -Dm644 "${srcdir}/README.md" "${docdir}/AUR.md"
     install -Dm644 "${upstream}/README.md" "${docdir}/README.md"

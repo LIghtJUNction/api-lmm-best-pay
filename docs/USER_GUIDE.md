@@ -1,608 +1,112 @@
-# FAST 易支付 - 使用说明文档
+# FAST 易支付使用与 API 指南
 
-## 一、快速开始
+## 管理后台
 
-### 1.1 环境要求
+首次启动由环境变量创建管理员。登录后可管理商户、店铺、通道、收款码和订单，并可
+手动确认/关闭订单或重发商户通知。
 
-| 环境 | 版本要求 |
-|------|----------|
-| JDK | 17+ |
-| Node.js | 18+ |
-| MySQL | 8.0+ |
-| Maven | 3.8+ |
+创建商户后，把登录账号交给商户本人。API Secret 应通过安全渠道交付；重置 Secret
+会立即使旧签名失效。
 
-### 1.2 安装部署
+## 商户后台
 
-#### 步骤一：克隆项目
+商户只能看到自己的数据。接入前依次完成：
 
-```bash
-git clone <YOUR_REPOSITORY_URL> api-lmm-best-pay
-cd api-lmm-best-pay
+1. 创建店铺并记录店铺编号。
+2. 创建微信或支付宝通道。
+3. 为店铺上传对应收款码。
+4. 在开发配置中设置回调 URL。
+5. 使用商户编号、店铺编号和 API Secret 进行签名下单。
+
+## 签名
+
+请求签名采用兼容协议：
+
+1. 移除 `sign` 字段并忽略空值。
+2. 按参数名升序排列。
+3. 用 `&` 拼接 `key=value`。
+4. 追加 `&key=API_SECRET`。
+5. 计算 MD5 并转为大写十六进制。
+
+Rust 示例：
+
+```rust
+use std::collections::BTreeMap;
+
+fn sign(params: &BTreeMap<&str, String>, secret: &str) -> String {
+    let canonical = params
+        .iter()
+        .filter(|(_, value)| !value.is_empty())
+        .map(|(key, value)| format!("{key}={value}"))
+        .collect::<Vec<_>>()
+        .join("&");
+    format!("{:X}", md5::compute(format!("{canonical}&key={secret}")))
+}
 ```
 
-#### 步骤二：初始化数据库
+## 创建订单
 
-```sql
--- 创建数据库
-CREATE DATABASE bigbear_fastpay DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-
--- 使用数据库
-USE bigbear_fastpay;
-
--- 执行初始化脚本
-source fastpay-server/src/main/resources/db/init.sql
-```
-
-#### 步骤三：配置后端服务
-
-本地开发使用 `application-dev.yml`，凭据通过环境变量提供：
-
-```bash
-export FASTPAY_DB_USERNAME=fastpay_dev
-export FASTPAY_DB_PASSWORD='replace-for-local-use'
-export FASTPAY_JWT_SECRET='replace-with-at-least-32-random-characters'
-export FASTPAY_ADMIN_USERNAME=admin
-export FASTPAY_ADMIN_PASSWORD='replace-for-local-use'
-```
-
-生产 profile 不提供凭据默认值，并会拒绝空值、示例占位符、无效 URL 或过短的
-JWT 密钥。
-
-#### 步骤四：启动后端服务
-
-```bash
-cd fastpay-server
-mvn spring-boot:run -Dspring-boot.run.profiles=dev
-```
-
-服务地址：http://localhost:7001/fastpay-server
-
-#### 步骤五：启动管理后台
-
-```bash
-cd fastpay-admin
-npm ci
-npm run dev
-```
-
-访问地址：http://localhost:3001
-
-首次启动使用 `FASTPAY_ADMIN_USERNAME` 和 `FASTPAY_ADMIN_PASSWORD` 创建管理员；
-项目不提供通用默认密码。
-
-#### 步骤六：启动商户平台
-
-```bash
-cd fastpay-merchant
-npm ci
-npm run dev
-```
-
-访问地址：http://localhost:3002
-
----
-
-## 二、管理后台使用指南
-
-### 2.1 登录系统
-
-1. 访问 http://localhost:3001
-2. 输入管理员账号密码
-3. 点击登录进入系统
-
-### 2.2 控制台
-
-控制台展示系统整体运营数据：
-
-- **今日订单数**：当日创建的订单总数
-- **今日成交额**：当日支付成功的总金额
-- **今日成功率**：支付成功订单占比
-- **商户总数**：系统注册的商户数量
-- **订单趋势图**：近期订单数量变化
-- **支付方式占比**：微信/支付宝使用比例
-- **活跃商户**：交易量最大的商户列表
-
-### 2.3 商户管理
-
-#### 创建商户
-
-1. 点击「新增商户」按钮
-2. 填写商户信息：
-   - **商户名称**：商户的显示名称
-   - **登录用户名**：商户登录账号
-   - **登录密码**：商户登录密码
-   - **联系人**：商户联系人姓名
-   - **联系电话**：商户联系电话
-   - **回调地址**：默认支付回调通知地址
-3. 点击确定完成创建
-
-#### 管理商户
-
-- **查看详情**：查看商户完整信息
-- **编辑**：修改商户信息
-- **启用/禁用**：控制商户状态
-- **重置密钥**：重新生成 API 密钥
-
-### 2.4 店铺管理
-
-#### 创建店铺
-
-1. 选择所属商户
-2. 点击「新增店铺」
-3. 填写店铺信息：
-   - **店铺名称**：店铺显示名称
-   - **店铺描述**：店铺简介
-   - **联系人**：店铺联系人
-   - **联系电话**：店铺联系电话
-
-#### 管理二维码
-
-1. 选择店铺
-2. 点击「添加二维码」
-3. 上传收款二维码图片
-4. 系统自动解析二维码内容
-5. 选择对应的支付通道
-6. 确认添加
-
-### 2.5 订单管理
-
-#### 订单列表
-
-展示所有订单信息：
-
-| 字段 | 说明 |
-|------|------|
-| 平台订单号 | 系统生成的唯一订单号 |
-| 商户订单号 | 商户系统的订单号 |
-| 商户 | 所属商户名称 |
-| 店铺 | 所属店铺名称 |
-| 金额 | 订单金额 |
-| 支付类型 | 微信/支付宝 |
-| 状态 | 待支付/已支付/已过期/已关闭 |
-| 回调状态 | 未通知/成功/失败 |
-| 创建时间 | 订单创建时间 |
-
-#### 订单操作
-
-- **查看详情**：查看订单完整信息
-- **确认支付**：手动确认订单已支付（待支付订单）
-- **关闭订单**：关闭未支付的订单
-- **重发通知**：重新发送回调通知（已支付且通知失败的订单）
-
----
-
-## 三、商户平台使用指南
-
-### 3.1 商户登录
-
-1. 访问 http://localhost:3002
-2. 输入商户账号密码（由管理员创建）
-3. 点击登录进入系统
-
-### 3.2 控制台
-
-展示商户自己的运营数据：
-
-- **今日订单**：当日订单数量
-- **今日成交**：当日成交金额
-- **本月成交**：本月累计成交
-- **累计成交**：历史总成交额
-- **快捷操作**：常用功能入口
-- **最近订单**：最新的订单列表
-
-### 3.3 店铺管理
-
-#### 创建店铺
-
-1. 点击「新增店铺」
-2. 填写店铺信息
-3. 确认创建
-
-#### 管理二维码
-
-1. 选择店铺
-2. 切换到「二维码管理」标签
-3. 添加收款二维码：
-   - 上传二维码图片
-   - 系统自动识别支付类型
-   - 选择对应通道
-   - 确认添加
-
-#### 查看订单
-
-1. 选择店铺
-2. 切换到「订单记录」标签
-3. 查看该店铺的所有订单
-
-### 3.4 通道管理
-
-#### 创建通道
-
-1. 点击「新增通道」
-2. 填写通道信息：
-   - **通道名称**：通道显示名称
-   - **支付类型**：微信/支付宝
-   - **通道描述**：通道说明
-3. 确认创建
-
-#### 通道模板
-
-点击「生成模板」可获取通道的监听回调配置，用于配置收款监听服务。
-
-### 3.5 订单管理
-
-查看和管理所有订单：
-
-- **筛选订单**：按订单号、状态、支付类型筛选
-- **查看详情**：查看订单完整信息
-- **确认支付**：手动确认订单已支付
-- **关闭订单**：关闭未支付订单
-- **重发通知**：重新发送回调通知
-
-### 3.6 开发配置
-
-#### 查看 API 信息
-
-- **商户编号**：用于 API 调用的商户标识
-- **API 密钥**：用于签名的密钥（点击查看）
-- **重置密钥**：重新生成 API 密钥
-
-#### 配置回调地址
-
-- **回调通知地址**：支付成功后的通知地址
-- 点击「保存配置」生效
-
-### 3.7 开发文档
-
-商户平台内置完整的开发文档：
-
-- **接口说明**：API 接口详细说明
-- **签名算法**：签名生成方法和示例代码
-- **代码示例**：PHP、Java、Python 等语言示例
-- **WebSocket**：实时支付结果推送说明
-
----
-
-## 四、API 对接指南
-
-### 4.1 接口概览
-
-| 接口 | 方法 | 说明 |
-|------|------|------|
-| `/api/pay/submit` | POST | 页面跳转支付 |
-| `/api/pay/create` | POST | API 创建订单 |
-| `/api/pay/query` | GET | 查询订单状态 |
-
-公网 API 基础地址：`https://your-domain/fastpay-server`。下表和各节中的 `/api/...` 均为相对于该基础地址的路径。
-
-### 4.2 页面跳转支付
-
-适用于网站接入，通过表单提交跳转到支付页面。
-
-**请求地址**：`POST /api/pay/submit`
-
-**请求参数**：
-
-| 参数 | 必填 | 类型 | 说明 |
-|------|------|------|------|
-| merchantNo | 是 | String | 商户编号 |
-| outTradeNo | 是 | String | 商户订单号（唯一） |
-| amount | 是 | String | 订单金额（元），如 10.00 |
-| subject | 是 | String | 商品名称 |
-| payType | 是 | String | 支付类型：wxpay / alipay |
-| returnUrl | 否 | String | 支付成功后跳转地址 |
-| notifyUrl | 否 | String | 异步通知地址（覆盖默认配置） |
-| extParam | 否 | String | 扩展参数，回调时原样返回 |
-| timestamp | 是 | Long | 时间戳（秒） |
-| sign | 是 | String | 签名 |
-
-**HTML 表单示例**：
-
-```html
-<form action="https://your-domain/fastpay-server/api/pay/submit" method="POST">
-  <input type="hidden" name="merchantNo" value="YOUR_MERCHANT_NO">
-  <input type="hidden" name="outTradeNo" value="ORDER202512050001">
-  <input type="hidden" name="amount" value="10.00">
-  <input type="hidden" name="subject" value="测试商品">
-  <input type="hidden" name="payType" value="wxpay">
-  <input type="hidden" name="returnUrl" value="https://your-site.com/pay/result">
-  <input type="hidden" name="timestamp" value="1733400000">
-  <input type="hidden" name="sign" value="签名值">
-  <button type="submit">立即支付</button>
-</form>
-```
-
-### 4.3 API 创建订单
-
-适用于 APP 或自定义支付页面。
-
-**请求地址**：`POST /api/pay/create`
-
-**Content-Type**：`application/json`
-
-**请求参数**：
+`POST /api/pay/create`，`Content-Type: application/json`：
 
 ```json
 {
   "merchantNo": "YOUR_MERCHANT_NO",
-  "outTradeNo": "ORDER202512050001",
+  "outTradeNo": "ORDER202607310001",
+  "shopNo": "YOUR_SHOP_NO",
   "amount": "10.00",
   "subject": "测试商品",
-  "payType": "wxpay",
-  "notifyUrl": "https://your-site.com/pay/notify",
-  "timestamp": 1733400000,
-  "sign": "签名值"
+  "payType": "alipay",
+  "timestamp": 1785468000,
+  "sign": "UPPERCASE_MD5"
 }
 ```
 
-**响应示例**：
+成功响应的 `expireTime` 是 Unix 秒，不是毫秒。前端转换为 `Date` 时应乘以 1000。
+服务保证新订单至少有 600 秒有效期。
 
-```json
-{
-  "code": 200,
-  "message": "success",
-  "data": {
-    "orderNo": "P202512050001",
-    "outTradeNo": "ORDER202512050001",
-    "amount": 10.00,
-    "payType": "wxpay",
-    "qrcodeUrl": "wxp://xxx",
-    "payPageUrl": "https://your-domain/fastpay-merchant/pay/P202512050001",
-    "expireTime": "2025-12-05 12:00:00"
-  }
-}
+## 页面跳转支付
+
+浏览器表单可直接 `POST /api/pay/submit`，字段与创建订单一致，另可提供：
+
+- `returnUrl`：支付完成后的浏览器跳转地址
+- `notifyUrl`：覆盖商户默认回调地址
+- `extParam`：回调时原样返回的业务字段
+
+## 查询订单
+
+`GET /api/pay/query` 使用 `merchantNo`、`outTradeNo`、`timestamp` 和 `sign`。支付页面
+还可读取：
+
+- `GET /api/pay/page/{orderNo}`
+- `GET /api/pay/status/{orderNo}`
+- `GET /api/pay/result/{orderNo}`
+
+## 商户回调
+
+订单确认后服务向订单 `notifyUrl` 或商户默认回调 URL 发送表单。商户必须复算签名、
+核对订单号和金额，完成幂等业务处理后返回纯文本 `success`。其他响应会触发
+1/2/4/8/16 分钟重试。
+
+## WebSocket
+
+连接：
+
+```text
+wss://your-domain/fastpay-server/ws/pay/{merchantNo}/{outTradeNo}
 ```
 
-### 4.4 查询订单
+客户端可发送 `ping` 并接收 `pong`。业务消息类型包括 `PAY_SUCCESS`、
+`PAY_TIMEOUT` 和 `PAY_CLOSED`。
 
-**请求地址**：`GET /api/pay/query`
+## 监听端通知
 
-**请求参数**：
+监听软件向 `POST /api/notify/callback` 发送通道 ID、包名、通知标题/内容、接收时间、
+时间戳和 HMAC-SHA256 签名。商户后台的通道模板会生成所需配置。不要公开通道 Secret。
 
-| 参数 | 必填 | 说明 |
-|------|------|------|
-| merchantNo | 是 | 商户编号 |
-| outTradeNo | 是 | 商户订单号 |
+## 常见问题
 
-**响应示例**：
-
-```json
-{
-  "code": 200,
-  "message": "success",
-  "data": {
-    "orderNo": "P202512050001",
-    "outTradeNo": "ORDER202512050001",
-    "amount": "10.00",
-    "payAmount": "10.00",
-    "status": 1,
-    "payTime": "2025-12-05 11:30:00"
-  }
-}
-```
-
-### 4.5 签名算法
-
-#### 签名步骤
-
-1. 将所有非空参数按 **字母顺序** 排序
-2. 拼接成 `key=value&key=value` 格式
-3. 最后拼接 `&key=API_SECRET`
-4. 对整个字符串进行 **MD5** 加密
-5. 转换为 **大写**
-
-#### PHP 示例
-
-```php
-function generateSign($params, $apiSecret) {
-    // 移除 sign 参数
-    unset($params['sign']);
-    
-    // 按字母顺序排序
-    ksort($params);
-    
-    // 拼接参数
-    $signStr = '';
-    foreach ($params as $k => $v) {
-        if ($v !== '' && $v !== null) {
-            $signStr .= $k . '=' . $v . '&';
-        }
-    }
-    $signStr .= 'key=' . $apiSecret;
-    
-    // MD5 加密并转大写
-    return strtoupper(md5($signStr));
-}
-```
-
-#### Java 示例
-
-```java
-public static String generateSign(Map<String, Object> params, String apiSecret) {
-    // 移除 sign 参数
-    params.remove("sign");
-    
-    // 按字母顺序排序
-    List<String> keys = new ArrayList<>(params.keySet());
-    Collections.sort(keys);
-    
-    // 拼接参数
-    StringBuilder sb = new StringBuilder();
-    for (String key : keys) {
-        Object value = params.get(key);
-        if (value != null && !"".equals(value.toString())) {
-            sb.append(key).append("=").append(value).append("&");
-        }
-    }
-    sb.append("key=").append(apiSecret);
-    
-    // MD5 加密并转大写
-    return DigestUtils.md5Hex(sb.toString()).toUpperCase();
-}
-```
-
-### 4.6 回调通知
-
-支付成功后，系统会向商户配置的 `notifyUrl` 发送 POST 请求。
-
-**回调参数**：
-
-| 参数 | 类型 | 说明 |
-|------|------|------|
-| merchantNo | String | 商户编号 |
-| orderNo | String | 平台订单号 |
-| outTradeNo | String | 商户订单号 |
-| amount | String | 订单金额 |
-| payAmount | String | 实付金额 |
-| payType | String | 支付类型 |
-| status | String | 订单状态：1-已支付 |
-| payTime | String | 支付时间 |
-| timestamp | String | 时间戳 |
-| extParam | String | 扩展参数 |
-| sign | String | 签名 |
-
-**处理流程**：
-
-1. 验证签名
-2. 验证订单是否存在
-3. 验证订单金额是否一致
-4. 更新订单状态
-5. 返回 `success` 字符串
-
-**PHP 回调处理示例**：
-
-```php
-// 接收回调参数
-$params = $_POST;
-
-// 验证签名
-$sign = $params['sign'];
-unset($params['sign']);
-$mySign = generateSign($params, $apiSecret);
-
-if ($sign !== $mySign) {
-    echo 'fail';
-    exit;
-}
-
-// 获取订单信息
-$outTradeNo = $params['outTradeNo'];
-$amount = $params['amount'];
-$status = $params['status'];
-
-// 处理业务逻辑
-if ($status == '1') {
-    // 更新订单状态
-    // 发货或开通服务
-}
-
-// 返回成功
-echo 'success';
-```
-
-### 4.7 WebSocket 实时推送
-
-支付页面可通过 WebSocket 接收实时支付结果。
-
-**连接地址**：`wss://your-domain/fastpay-server/ws/pay/{merchantNo}/{outTradeNo}`
-
-**消息格式**：
-
-```json
-{
-  "type": "PAY_SUCCESS",
-  "orderNo": "P202512050001",
-  "outTradeNo": "ORDER202512050001",
-  "amount": "10.00"
-}
-```
-
-**JavaScript 示例**：
-
-```javascript
-const ws = new WebSocket('wss://your-domain/fastpay-server/ws/pay/' + merchantNo + '/' + outTradeNo);
-
-ws.onmessage = function(event) {
-    const data = JSON.parse(event.data);
-    if (data.type === 'PAY_SUCCESS') {
-        // 支付成功，跳转结果页
-        window.location.href = '/pay/result?orderNo=' + data.orderNo;
-    }
-};
-
-ws.onerror = function(error) {
-    console.error('WebSocket 错误:', error);
-};
-```
-
----
-
-## 五、常见问题
-
-### 5.1 签名验证失败
-
-**可能原因**：
-1. API 密钥不正确
-2. 参数排序错误
-3. 参数值包含特殊字符未处理
-4. 时间戳过期
-
-**解决方法**：
-1. 确认使用正确的 API 密钥
-2. 检查参数是否按字母顺序排序
-3. 确保参数值正确编码
-4. 使用当前时间戳
-
-### 5.2 回调通知收不到
-
-**可能原因**：
-1. 回调地址不可访问
-2. 回调地址返回非 success
-3. 服务器防火墙拦截
-
-**解决方法**：
-1. 确保回调地址外网可访问
-2. 检查回调处理逻辑，确保返回 success
-3. 检查服务器防火墙设置
-4. 查看订单详情中的回调状态和次数
-
-### 5.3 订单一直待支付
-
-**可能原因**：
-1. 二维码未正确配置
-2. 支付监听服务未启动
-3. 通道配置错误
-
-**解决方法**：
-1. 检查二维码是否正确上传和解析
-2. 确认支付监听服务正常运行
-3. 检查通道配置是否正确
-
-### 5.4 WebSocket 连接失败
-
-**可能原因**：
-1. WebSocket 端口未开放
-2. Nginx 未配置 WebSocket 代理
-3. 跨域问题
-
-**解决方法**：
-1. 确保后端回环监听和 nginx 代理正常
-2. 检查 nginx WebSocket Upgrade 转发
-3. 检查跨域配置
-
----
-
-## 六、生产部署
-
-生产部署必须使用 TLS、回环应用监听、专用 systemd 身份和隔离的环境文件。完整且
-唯一的部署说明见 [Arch Linux 部署指南](DEPLOYMENT.md)；不要使用 `nohup` 或把
-7001/7002 直接暴露到公网。
-
----
-
-## 七、技术支持
-
-如有问题，请联系：
-
-- **开发者**：大熊 Bigbear
-- **项目说明**：[README](../README.md)
+- “签名验证失败”：检查空值过滤、字段命名、排序、秒级时间戳和 Secret。
+- 页面立即显示过期：确认前端把 Unix 秒转换成毫秒。
+- “当前管理员未配置支付信息”：确认目标商户下存在启用店铺、通道和匹配支付类型的
+  启用收款码。
+- 回调未成功：检查 URL 可达、响应为纯文本 `success`，并查看订单通知状态。

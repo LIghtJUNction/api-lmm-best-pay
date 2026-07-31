@@ -181,9 +181,9 @@
                   <pre>{{ pagePayPhpCode }}</pre>
                 </div>
               </el-tab-pane>
-              <el-tab-pane label="Java">
+              <el-tab-pane label="Rust">
                 <div class="code-block">
-                  <pre>{{ pagePayJavaCode }}</pre>
+                  <pre>{{ pagePayRustCode }}</pre>
                 </div>
               </el-tab-pane>
               <el-tab-pane label="Python">
@@ -523,48 +523,27 @@ echo '</form>';
 // 自动提交表单
 echo '<scr' + 'ipt>document.getElementById("payForm").submit();</scr' + 'ipt>';`
 
-// 页面跳转支付 - Java 代码示例
-const pagePayJavaCode = `// Java 示例 - 生成签名并构建表单
-import java.util.*;
-import java.security.MessageDigest;
+// 页面跳转支付 - Rust 代码示例
+const pagePayRustCode = `use std::collections::BTreeMap;
 
-public class PagePayDemo {
-    public static String buildPayForm() {
-        TreeMap params = new TreeMap();
-        params.put("merchantNo", "YOUR_MERCHANT_NO");
-        params.put("outTradeNo", "ORDER" + System.currentTimeMillis());
-        params.put("shopNo", "YOUR_SHOP_NO");
-        params.put("amount", "10.00");
-        params.put("subject", "测试商品");
-        params.put("payType", "wxpay");
-        params.put("returnUrl", "https://your-site.com/pay/result");
-        params.put("timestamp", String.valueOf(System.currentTimeMillis() / 1000));
-        
-        // 生成签名
-        StringBuilder sb = new StringBuilder();
-        for (Object key : params.keySet()) {
-            sb.append(key).append("=").append(params.get(key)).append("&");
-        }
-        sb.append("key=").append("YOUR_API_SECRET");
-        String sign = md5(sb.toString()).toUpperCase();
-        params.put("sign", sign);
-        
-        // 构建自动提交表单
-        StringBuilder form = new StringBuilder();
-        form.append("<form id='payForm' action='https://your-domain/fastpay-server/api/pay/submit' method='POST'>");
-        for (Object key : params.keySet()) {
-            form.append("<input type='hidden' name='").append(key)
-                .append("' value='").append(params.get(key)).append("'>");
-        }
-        form.append("</form>");
-        // 添加自动提交脚本
-        form.append("<scr" + "ipt>document.getElementById('payForm').submit();</scr" + "ipt>");
-        return form.toString();
-    }
-    
-    private static String md5(String str) {
-        // MD5 签名实现...
-    }
+fn main() {
+    let timestamp = chrono::Utc::now().timestamp().to_string();
+    let mut params = BTreeMap::from([
+        ("merchantNo", "YOUR_MERCHANT_NO".to_owned()),
+        ("outTradeNo", format!("ORDER{timestamp}")),
+        ("shopNo", "YOUR_SHOP_NO".to_owned()),
+        ("amount", "10.00".to_owned()),
+        ("subject", "测试商品".to_owned()),
+        ("payType", "wxpay".to_owned()),
+        ("timestamp", timestamp),
+    ]);
+    let sign_text = params.iter()
+        .map(|(key, value)| format!("{key}={value}"))
+        .collect::<Vec<_>>()
+        .join("&") + "&key=YOUR_API_SECRET";
+    params.insert("sign", format!("{:X}", md5::compute(sign_text)));
+
+    // 将 params 作为表单字段 POST 到 /api/pay/submit。
 }`
 
 // 页面跳转支付 - Python 代码示例

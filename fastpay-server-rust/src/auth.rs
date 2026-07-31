@@ -72,7 +72,7 @@ impl FromRequestParts<AppState> for AuthUser {
     }
 }
 
-/// Generates an HS256 token compatible with the former Java claims.
+/// Generates an HS256 token compatible with the legacy claims.
 ///
 /// # Errors
 ///

@@ -1,6 +1,6 @@
 {
   "name": "fastpay-admin",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "Fast 易支付 - 管理后台",
   "type": "module",
   "scripts": {

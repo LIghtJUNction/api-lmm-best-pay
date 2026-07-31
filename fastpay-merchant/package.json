@@ -1,6 +1,6 @@
 {
   "name": "fastpay-merchant",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "Fast 易支付 - 商户平台",
   "type": "module",
   "scripts": {
