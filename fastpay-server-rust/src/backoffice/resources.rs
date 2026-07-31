@@ -147,10 +147,18 @@ fn order_routes() -> Router<AppState> {
 
 #[derive(Debug, Deserialize)]
 struct PageQuery {
-    #[serde(default = "default_page", alias = "current")]
+    #[serde(default = "default_page", deserialize_with = "deserialize_query_i64")]
     current: i64,
-    #[serde(default = "default_size")]
+    #[serde(default = "default_size", deserialize_with = "deserialize_query_i64")]
     size: i64,
+}
+
+fn deserialize_query_i64<'de, D>(deserializer: D) -> Result<i64, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = String::deserialize(deserializer)?;
+    value.parse().map_err(serde::de::Error::custom)
 }
 
 const fn default_page() -> i64 {

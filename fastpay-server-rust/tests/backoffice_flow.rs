@@ -60,7 +60,7 @@ async fn json_request(
         .unwrap_or_else(|error| panic!("response should read: {error}"))
         .to_bytes();
     let json = serde_json::from_slice(&bytes)
-        .unwrap_or_else(|error| panic!("response should be JSON: {error}"));
+        .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&bytes).into_owned()));
     (status, json)
 }
 
@@ -101,6 +101,23 @@ async fn default_admin_should_log_in_and_access_dashboard() {
     .await;
 
     assert_eq!(json["code"], 200);
+}
+
+#[tokio::test]
+async fn admin_merchant_page_should_accept_java_compatible_query_parameters() {
+    let (app, _pool, _directory) = test_app().await;
+    let token = login(app.clone(), "/api/admin/login", "admin", "test-password").await;
+
+    let (status, json) = json_request(
+        app,
+        "GET",
+        "/api/admin/merchant/page?current=1&size=10",
+        Some(&token),
+        Value::Null,
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK, "unexpected response: {json}");
 }
 
 #[tokio::test]
