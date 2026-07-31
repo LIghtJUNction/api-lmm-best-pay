@@ -105,7 +105,7 @@
             :aria-busy="checking"
             @click="checkPayStatus"
           >
-            我已支付
+            刷新支付状态
           </button>
         </div>
 
@@ -310,7 +310,7 @@ const checkPayStatus = async () => {
         // 使用统一的支付成功处理
         handlePaySuccess(res.data.payAmount)
       } else {
-        showToast({ message: '暂未收到付款，请稍后再试', type: 'fail' })
+        showToast({ message: '尚未收到监听端回调，请检查监听服务后重试', type: 'fail' })
       }
     }
   } catch (e) {
