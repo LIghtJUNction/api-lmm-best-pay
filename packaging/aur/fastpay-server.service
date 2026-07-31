@@ -1,0 +1,33 @@
+[Unit]
+Description=FAST Pay server
+After=network-online.target mariadb.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=fastpay-server
+Group=fastpay-server
+WorkingDirectory=/var/lib/api-lmm-best-pay/server
+Environment=HOME=/var/lib/api-lmm-best-pay/server
+EnvironmentFile=/etc/api-lmm-best-pay/server.env
+ExecStart=/usr/lib/jvm/java-17-openjdk/bin/java -jar /usr/share/api-lmm-best-pay/fastpay-server.jar
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateDevices=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectClock=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+ReadWritePaths=/var/lib/api-lmm-best-pay/server
+
+[Install]
+WantedBy=multi-user.target

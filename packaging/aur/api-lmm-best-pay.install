@@ -1,0 +1,21 @@
+post_install() {
+    printf '%s\n' \
+        'Configure /etc/api-lmm-best-pay/server.env and demo.env before starting services.' \
+        'Initialize MariaDB explicitly from /usr/share/api-lmm-best-pay/db/init.sql.' \
+        'Adapt /usr/share/doc/api-lmm-best-pay/nginx.conf.example to a site-owned nginx file.' \
+        'See /usr/share/doc/api-lmm-best-pay/AUR.md for complete setup guidance.' \
+        'Services are not enabled or started automatically.'
+}
+
+post_upgrade() {
+    printf '%s\n' \
+        'Review any .pacnew files under /etc/api-lmm-best-pay/ before restarting services.' \
+        'Site configuration and data remain administrator-owned.' \
+        'See /usr/share/doc/api-lmm-best-pay/AUR.md for upgrade guidance.'
+}
+
+post_remove() {
+    printf '%s\n' \
+        'Configuration backups and /var/lib/api-lmm-best-pay data are intentionally preserved.' \
+        'Remove them manually only after confirming they are no longer needed.'
+}

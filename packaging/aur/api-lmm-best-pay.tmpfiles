@@ -1,0 +1,5 @@
+d /var/lib/api-lmm-best-pay 0755 root root -
+d /var/lib/api-lmm-best-pay/server 0750 fastpay-server fastpay-server -
+d /var/lib/api-lmm-best-pay/server/logs 0750 fastpay-server fastpay-server -
+d /var/lib/api-lmm-best-pay/demo 0750 fastpay-demo fastpay-demo -
+d /var/lib/api-lmm-best-pay/demo/logs 0750 fastpay-demo fastpay-demo -

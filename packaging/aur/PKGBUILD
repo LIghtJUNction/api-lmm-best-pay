@@ -1,0 +1,113 @@
+pkgname=api-lmm-best-pay
+pkgver=1.0.0
+pkgrel=1
+pkgdesc='Self-hosted personal payment platform with Spring Boot services and Vue frontends'
+arch=('any')
+url='https://github.com/LIghtJUNction/api-lmm-best-pay'
+license=('MIT')
+depends=('jre17-openjdk-headless' 'mariadb' 'nginx' 'systemd')
+makedepends=('jdk17-openjdk' 'maven' 'nodejs' 'npm')
+conflicts=('api-lmm-best-pay-bin')
+backup=(
+    'etc/api-lmm-best-pay/server.env'
+    'etc/api-lmm-best-pay/demo.env'
+)
+install='api-lmm-best-pay.install'
+
+_commit='50cf37312c7ca54cf28041fbed9a3331152f8e3b'
+source=(
+    "${pkgname}-${_commit}.tar.gz::https://github.com/LIghtJUNction/api-lmm-best-pay/archive/${_commit}.tar.gz"
+    'fastpay-server.service'
+    'fastpay-demo.service'
+    'api-lmm-best-pay.sysusers'
+    'api-lmm-best-pay.tmpfiles'
+    'server.env'
+    'demo.env'
+    'nginx.conf.example'
+    'README.md'
+)
+sha256sums=(
+    '05c4fd6462b936a031e2ebb1cf84bb64639e9c854651457e70ab96c4b5192373'
+    '63e58fc932012932e78159b30585d18e6f1a3362e40b1274bf2c68656dc3ea34'
+    '662cfd7061a587fc2c358a505f673b4f131fba85e2c5125018d7747250a41bd6'
+    'a820ceb2323263c748bdc3999c638da148e2711fdb16b92127bb2ecef986908d'
+    '20438b2575794e9af7372446e1bb77e251c5023ed51c0937fd88baaadc1455f6'
+    'c0335cf45263f0670d50060c663d2334f9a9e4b9a44ed59309e6d72f50b146d2'
+    '532b265d8b7c56bd8c84361a11266da2e7190251b72b51e853f2c94642335e85'
+    '218dfe6e7fd062c793701e07f44070e8da1ba64f34530f692fdff657acf1a6b7'
+    '51eb4013b90276ce2df842f90f98b2854ec4eb9fe1887feb9068b1683b7afae0'
+)
+
+build() {
+    local upstream="${srcdir}/${pkgname}-${_commit}"
+    export JAVA_HOME='/usr/lib/jvm/java-17-openjdk'
+    export PATH="${JAVA_HOME}/bin:${PATH}"
+
+    cd "${upstream}/fastpay-server"
+    mvn --batch-mode -DskipTests package
+
+    cd "${upstream}/fastpay-demo"
+    mvn --batch-mode -DskipTests package
+
+    cd "${upstream}/fastpay-admin"
+    npm ci --no-audit --no-fund
+    npm run build
+
+    cd "${upstream}/fastpay-merchant"
+    npm ci --no-audit --no-fund
+    npm run build
+}
+
+check() {
+    local upstream="${srcdir}/${pkgname}-${_commit}"
+    export JAVA_HOME='/usr/lib/jvm/java-17-openjdk'
+    export PATH="${JAVA_HOME}/bin:${PATH}"
+
+    cd "${upstream}/fastpay-server"
+    mvn --batch-mode test
+
+    cd "${upstream}/fastpay-demo"
+    mvn --batch-mode test
+}
+
+package() {
+    local upstream="${srcdir}/${pkgname}-${_commit}"
+    local appdir="${pkgdir}/usr/share/${pkgname}"
+    local docdir="${pkgdir}/usr/share/doc/${pkgname}"
+
+    install -Dm644 "${upstream}/fastpay-server/target/fastpay-server-${pkgver}.jar" \
+        "${appdir}/fastpay-server.jar"
+    install -Dm644 "${upstream}/fastpay-demo/target/fastpay-demo-${pkgver}.jar" \
+        "${appdir}/fastpay-demo.jar"
+    install -Dm644 "${upstream}/fastpay-server/src/main/resources/db/init.sql" \
+        "${appdir}/db/init.sql"
+
+    install -d "${appdir}/web/fastpay-admin" "${appdir}/web/fastpay-merchant"
+    cp -a "${upstream}/fastpay-admin/dist/." "${appdir}/web/fastpay-admin/"
+    cp -a "${upstream}/fastpay-merchant/dist/." "${appdir}/web/fastpay-merchant/"
+
+    install -Dm644 "${srcdir}/fastpay-server.service" \
+        "${pkgdir}/usr/lib/systemd/system/fastpay-server.service"
+    install -Dm644 "${srcdir}/fastpay-demo.service" \
+        "${pkgdir}/usr/lib/systemd/system/fastpay-demo.service"
+    install -Dm644 "${srcdir}/api-lmm-best-pay.sysusers" \
+        "${pkgdir}/usr/lib/sysusers.d/${pkgname}.conf"
+    install -Dm644 "${srcdir}/api-lmm-best-pay.tmpfiles" \
+        "${pkgdir}/usr/lib/tmpfiles.d/${pkgname}.conf"
+
+    install -Dm640 "${srcdir}/server.env" \
+        "${pkgdir}/etc/${pkgname}/server.env"
+    install -Dm640 "${srcdir}/demo.env" \
+        "${pkgdir}/etc/${pkgname}/demo.env"
+
+    install -Dm644 "${srcdir}/server.env" "${docdir}/server.env.example"
+    install -Dm644 "${srcdir}/demo.env" "${docdir}/demo.env.example"
+    install -Dm644 "${srcdir}/nginx.conf.example" "${docdir}/nginx.conf.example"
+    install -Dm644 "${srcdir}/README.md" "${docdir}/AUR.md"
+    install -Dm644 "${upstream}/README.md" "${docdir}/README.md"
+    install -d "${docdir}/project-docs"
+    cp -a "${upstream}/docs/." "${docdir}/project-docs/"
+
+    install -Dm644 "${upstream}/LICENSE" \
+        "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

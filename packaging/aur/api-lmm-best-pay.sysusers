@@ -1,0 +1,2 @@
+u fastpay-server - "FAST Pay server" /var/lib/api-lmm-best-pay/server /usr/bin/nologin
+u fastpay-demo - "FAST Pay integration demo" /var/lib/api-lmm-best-pay/demo /usr/bin/nologin
