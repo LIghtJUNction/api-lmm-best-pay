@@ -5,7 +5,7 @@ pkgdesc='Self-hosted personal payment platform with Spring Boot services and Vue
 arch=('any')
 url='https://github.com/LIghtJUNction/api-lmm-best-pay'
 license=('MIT')
-depends=('jre17-openjdk-headless' 'mariadb' 'nginx' 'systemd')
+depends=('java-runtime-headless>=17' 'mariadb' 'nginx' 'systemd')
 makedepends=('jdk17-openjdk' 'maven' 'nodejs' 'npm')
 conflicts=('api-lmm-best-pay-bin')
 backup=(
