@@ -1,6 +1,6 @@
 pkgname=api-lmm-best-pay
 pkgver=1.0.0
-pkgrel=1
+pkgrel=2
 pkgdesc='Self-hosted personal payment platform with Spring Boot services and Vue frontends'
 arch=('any')
 url='https://github.com/LIghtJUNction/api-lmm-best-pay'
@@ -34,7 +34,7 @@ sha256sums=(
     '20438b2575794e9af7372446e1bb77e251c5023ed51c0937fd88baaadc1455f6'
     'c0335cf45263f0670d50060c663d2334f9a9e4b9a44ed59309e6d72f50b146d2'
     '532b265d8b7c56bd8c84361a11266da2e7190251b72b51e853f2c94642335e85'
-    '218dfe6e7fd062c793701e07f44070e8da1ba64f34530f692fdff657acf1a6b7'
+    'ce2dba15def436068bbdd02185677c9cfacc9cc70235c68f3577107885122e43'
     '51eb4013b90276ce2df842f90f98b2854ec4eb9fe1887feb9068b1683b7afae0'
 )
 
