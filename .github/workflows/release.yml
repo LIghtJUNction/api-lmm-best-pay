@@ -1,0 +1,74 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release-x86-64:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: .
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            fastpay-admin/package-lock.json
+            fastpay-merchant/package-lock.json
+
+      - name: Verify and build Rust server
+        run: |
+          cargo fmt --all -- --check
+          cargo test --workspace --all-targets --locked
+          cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+          cargo build --release --locked --package fastpay-server
+
+      - name: Verify legacy data migration
+        working-directory: crates/fastpay-server
+        run: python -m unittest discover -s tools -p 'test_*.py'
+
+      - name: Build admin frontend
+        working-directory: fastpay-admin
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Verify and build merchant frontend
+        working-directory: fastpay-merchant
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+          npm run build
+
+      - name: Create release bundle
+        env:
+          RELEASE_OUTPUT: ${{ runner.temp }}/release
+          RELEASE_VERSION: ${{ github.ref_name }}
+        run: |
+          version=${RELEASE_VERSION#v}
+          packaging/build-release-bundle.sh "${version}" x86_64 "${RELEASE_OUTPUT}"
+
+      - name: Publish GitHub release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_OUTPUT: ${{ runner.temp }}/release
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            "${RELEASE_OUTPUT}"/* \
+            --verify-tag \
+            --generate-notes \
+            --title "FAST Pay ${GITHUB_REF_NAME}"

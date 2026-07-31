@@ -1,0 +1,23 @@
+pkgbase = api-lmm-best-pay-bin
+	pkgdesc = Prebuilt Rust and SQLite personal payment platform with Vue frontends
+	pkgver = 0.1.0
+	pkgrel = 1
+	url = https://github.com/LIghtJUNction/api-lmm-best-pay
+	install = api-lmm-best-pay-bin.install
+	arch = x86_64
+	license = MIT
+	depends = gcc-libs
+	depends = glibc
+	depends = nginx
+	depends = systemd
+	optdepends = python: legacy MySQL-to-SQLite migration tool
+	optdepends = python-pymysql: connect the legacy migration tool to MySQL
+	provides = api-lmm-best-pay=0.1.0
+	conflicts = api-lmm-best-pay
+	backup = etc/api-lmm-best-pay/server.env
+	source_x86_64 = api-lmm-best-pay-0.1.0-x86_64.tar.zst::https://github.com/LIghtJUNction/api-lmm-best-pay/releases/download/v0.1.0/api-lmm-best-pay-0.1.0-x86_64.tar.zst
+	source_x86_64 = api-lmm-best-pay-0.1.0-x86_64.tar.zst.sha256::https://github.com/LIghtJUNction/api-lmm-best-pay/releases/download/v0.1.0/api-lmm-best-pay-0.1.0-x86_64.tar.zst.sha256
+	sha256sums_x86_64 = SKIP
+	sha256sums_x86_64 = SKIP
+
+pkgname = api-lmm-best-pay-bin
