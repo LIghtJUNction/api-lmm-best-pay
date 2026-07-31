@@ -8,6 +8,7 @@ server {
     root /usr/share/api-lmm-best-pay/web;
 
     types {
+        text/html html htm;
         text/css css;
         application/javascript js mjs;
         application/json json;
