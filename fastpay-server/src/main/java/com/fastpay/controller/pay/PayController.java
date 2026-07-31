@@ -11,6 +11,7 @@ import com.fastpay.mapper.MerchantMapper;
 import com.fastpay.mapper.PayQrcodeMapper;
 import com.fastpay.mapper.ShopMapper;
 import com.fastpay.service.PayOrderService;
+import com.fastpay.util.TimeUtil;
 import com.fastpay.vo.PayResultVO;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -133,7 +134,7 @@ public class PayController {
         result.put("payAmount", order.getPayAmount());
         result.put("status", order.getStatus());
         result.put("payTime", order.getPayTime());
-        result.put("expireTime", order.getExpireTime());
+        result.put("expireTime", TimeUtil.toEpochSecond(order.getExpireTime()));
         return Result.success(result);
     }
 
@@ -172,7 +173,7 @@ public class PayController {
         result.put("subject", order.getSubject());
         result.put("status", order.getStatus());
         result.put("payType", order.getPayType());
-        result.put("expireTime", order.getExpireTime());
+        result.put("expireTime", TimeUtil.toEpochSecond(order.getExpireTime()));
         result.put("shopName", shopName);
         result.put("qrcodeUrl", qrcode != null ? qrcode.getQrcodeUrl() : "");
         result.put("returnUrl", order.getReturnUrl());
