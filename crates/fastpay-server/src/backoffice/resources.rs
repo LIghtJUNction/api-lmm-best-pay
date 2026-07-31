@@ -15,6 +15,7 @@ use crate::{
     merchant_notify::spawn_delivery,
     money::Money,
     response::ApiResponse,
+    sign::{SIGNATURE_ALGORITHM, generate_key_pair},
 };
 
 use super::format_time;
@@ -197,7 +198,7 @@ impl<T> Page<T> {
     }
 }
 
-#[derive(Debug, FromRow)]
+#[derive(FromRow)]
 struct MerchantRow {
     id: i64,
     merchant_no: String,
@@ -207,7 +208,7 @@ struct MerchantRow {
     contact_phone: Option<String>,
     contact_email: Option<String>,
     api_key: String,
-    api_secret: String,
+    api_public_key: Option<String>,
     notify_url: Option<String>,
     return_url: Option<String>,
     total_amount_cents: i64,
@@ -220,7 +221,7 @@ struct MerchantRow {
     update_time: i64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct MerchantView {
     id: i64,
@@ -231,7 +232,10 @@ pub(super) struct MerchantView {
     contact_phone: Option<String>,
     contact_email: Option<String>,
     api_key: String,
-    api_secret: String,
+    api_public_key: Option<String>,
+    signature_algorithm: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    api_private_key: Option<String>,
     notify_url: Option<String>,
     return_url: Option<String>,
     total_amount: Money,
@@ -255,7 +259,9 @@ impl From<MerchantRow> for MerchantView {
             contact_phone: row.contact_phone,
             contact_email: row.contact_email,
             api_key: row.api_key,
-            api_secret: row.api_secret,
+            api_public_key: row.api_public_key,
+            signature_algorithm: SIGNATURE_ALGORITHM,
+            api_private_key: None,
             notify_url: row.notify_url,
             return_url: row.return_url,
             total_amount: Money::from_cents(row.total_amount_cents),
@@ -270,8 +276,15 @@ impl From<MerchantRow> for MerchantView {
     }
 }
 
+impl MerchantView {
+    pub(super) fn with_private_key(mut self, private_key: String) -> Self {
+        self.api_private_key = Some(private_key);
+        self
+    }
+}
+
 const MERCHANT_SELECT: &str = "SELECT id, merchant_no, merchant_name, username, contact_name, contact_phone, \
-     contact_email, api_key, api_secret, notify_url, return_url, total_amount_cents, \
+     contact_email, api_key, api_public_key, notify_url, return_url, total_amount_cents, \
      total_count, status, remark, last_login_time, last_login_ip, create_time, update_time \
      FROM fp_merchant";
 
@@ -390,12 +403,13 @@ async fn admin_create_merchant(
     let now = Utc::now().timestamp();
     let merchant_no = random_prefixed("M", 15);
     let api_key = random_prefixed("AK", 30);
-    let api_secret = random_string(48);
+    let listener_secret = random_string(48);
+    let signing_keys = generate_key_pair();
     let result = sqlx::query(
         "INSERT INTO fp_merchant \
          (merchant_no, merchant_name, username, password, contact_name, contact_phone, \
-          contact_email, api_key, api_secret, notify_url, return_url, status, remark, \
-          create_time, update_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)",
+          contact_email, api_key, api_secret, api_public_key, notify_url, return_url, status, remark, \
+          create_time, update_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)",
     )
     .bind(merchant_no)
     .bind(input.merchant_name.trim())
@@ -405,7 +419,8 @@ async fn admin_create_merchant(
     .bind(input.contact_phone)
     .bind(input.contact_email)
     .bind(api_key)
-    .bind(api_secret)
+    .bind(listener_secret)
+    .bind(signing_keys.public_key)
     .bind(input.notify_url)
     .bind(input.return_url)
     .bind(input.remark)
@@ -414,9 +429,10 @@ async fn admin_create_merchant(
     .execute(&state.pool)
     .await;
     let result = map_unique(result, "用户名已存在")?;
-    Ok(Json(ApiResponse::success(
-        fetch_merchant(&state, result.last_insert_rowid()).await?,
-    )))
+    let merchant = fetch_merchant(&state, result.last_insert_rowid())
+        .await?
+        .with_private_key(signing_keys.private_key);
+    Ok(Json(ApiResponse::success(merchant)))
 }
 
 async fn admin_update_merchant(
@@ -487,26 +503,29 @@ async fn admin_reset_api_key(
     Path(id): Path<i64>,
 ) -> Result<Json<ApiResponse<MerchantView>>, AppError> {
     user.require_admin()?;
-    reset_api_key(&state, id).await?;
-    Ok(Json(ApiResponse::success(
-        fetch_merchant(&state, id).await?,
-    )))
+    let private_key = reset_api_key(&state, id).await?;
+    let merchant = fetch_merchant(&state, id)
+        .await?
+        .with_private_key(private_key);
+    Ok(Json(ApiResponse::success(merchant)))
 }
 
-pub(super) async fn reset_api_key(state: &AppState, id: i64) -> Result<(), AppError> {
+pub(super) async fn reset_api_key(state: &AppState, id: i64) -> Result<String, AppError> {
+    let signing_keys = generate_key_pair();
     ensure_updated(
         &sqlx::query(
-            "UPDATE fp_merchant SET api_key = ?, api_secret = ?, update_time = ? \
+            "UPDATE fp_merchant SET api_key = ?, api_public_key = ?, update_time = ? \
              WHERE id = ? AND deleted = 0",
         )
         .bind(random_prefixed("AK", 30))
-        .bind(random_string(48))
+        .bind(signing_keys.public_key)
         .bind(Utc::now().timestamp())
         .bind(id)
         .execute(&state.pool)
         .await?,
         "商户不存在",
-    )
+    )?;
+    Ok(signing_keys.private_key)
 }
 
 #[derive(Debug, FromRow)]

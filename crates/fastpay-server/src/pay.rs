@@ -48,7 +48,7 @@ struct CreateOrder {
 struct Merchant {
     id: i64,
     no: String,
-    api_secret: String,
+    api_public_key: Option<String>,
     notify_url: Option<String>,
     return_url: Option<String>,
     status: i64,
@@ -81,6 +81,8 @@ struct CreateOrderResult {
 struct OrderQuery {
     merchant_no: String,
     out_trade_no: String,
+    timestamp: i64,
+    sign: String,
 }
 
 #[derive(Debug, FromRow)]
@@ -195,30 +197,14 @@ async fn insert_order(
     client_ip: &str,
 ) -> Result<CreateOrderResult, AppError> {
     validate_create_request(&request)?;
-    let merchant = sqlx::query_as::<_, Merchant>(
-        "SELECT id, merchant_no AS no, api_secret, notify_url, return_url, status \
-         FROM fp_merchant WHERE merchant_no = ? AND deleted = 0",
-    )
-    .bind(&request.merchant_no)
-    .fetch_optional(&state.pool)
-    .await?
-    .ok_or_else(|| AppError::Business("商户不存在".into()))?;
-
-    if merchant.status != 1 {
-        return Err(AppError::Business("商户已被禁用".into()));
-    }
-    if !verify_sign(
+    let now = Utc::now().timestamp();
+    validate_timestamp(request.timestamp, now)?;
+    let merchant = fetch_active_merchant(state, &request.merchant_no).await?;
+    verify_merchant_signature(
         &signature_params(&request),
         &request.sign,
-        &merchant.api_secret,
-    ) {
-        return Err(AppError::Business("签名验证失败".into()));
-    }
-
-    let now = Utc::now().timestamp();
-    if now.abs_diff(request.timestamp) > REQUEST_MAX_AGE_SECONDS.unsigned_abs() {
-        return Err(AppError::Business("请求已过期".into()));
-    }
+        merchant.api_public_key.as_deref(),
+    )?;
 
     let qrcode = sqlx::query_as::<_, QrcodeChoice>(
         "SELECT q.id, q.shop_id, s.shop_name, q.pay_type, q.qrcode_url \
@@ -292,11 +278,70 @@ async fn query_order(
     State(state): State<AppState>,
     Query(query): Query<OrderQuery>,
 ) -> Result<Json<ApiResponse<QueryResult>>, AppError> {
+    validate_required_query(&query)?;
+    validate_timestamp(query.timestamp, Utc::now().timestamp())?;
+    let merchant = fetch_active_merchant(&state, &query.merchant_no).await?;
+    verify_merchant_signature(
+        &query_signature_params(&query),
+        &query.sign,
+        merchant.api_public_key.as_deref(),
+    )?;
     expire_orders(&state).await?;
     let order = fetch_order_by_external_id(&state, &query.merchant_no, &query.out_trade_no)
         .await?
         .ok_or_else(|| AppError::Business("订单不存在".into()))?;
     Ok(Json(ApiResponse::success(QueryResult::from(order))))
+}
+
+async fn fetch_active_merchant(state: &AppState, merchant_no: &str) -> Result<Merchant, AppError> {
+    let merchant = sqlx::query_as::<_, Merchant>(
+        "SELECT id, merchant_no AS no, api_public_key, notify_url, return_url, status \
+         FROM fp_merchant WHERE merchant_no = ? AND deleted = 0",
+    )
+    .bind(merchant_no)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or_else(|| AppError::Business("商户不存在".into()))?;
+    if merchant.status != 1 {
+        return Err(AppError::Business("商户已被禁用".into()));
+    }
+    Ok(merchant)
+}
+
+fn verify_merchant_signature(
+    params: &BTreeMap<String, String>,
+    signature: &str,
+    public_key: Option<&str>,
+) -> Result<(), AppError> {
+    let public_key = public_key
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| {
+            AppError::Business("商户未配置 Ed25519 公钥，请先在开发配置中轮换 API 密钥".into())
+        })?;
+    if !verify_sign(params, signature, public_key) {
+        return Err(AppError::Business("签名验证失败".into()));
+    }
+    Ok(())
+}
+
+fn validate_timestamp(timestamp: i64, now: i64) -> Result<(), AppError> {
+    if now.abs_diff(timestamp) > REQUEST_MAX_AGE_SECONDS.unsigned_abs() {
+        return Err(AppError::Business("请求已过期".into()));
+    }
+    Ok(())
+}
+
+fn validate_required_query(query: &OrderQuery) -> Result<(), AppError> {
+    for (value, message) in [
+        (&query.merchant_no, "商户编号不能为空"),
+        (&query.out_trade_no, "商户订单号不能为空"),
+        (&query.sign, "签名不能为空"),
+    ] {
+        if value.trim().is_empty() {
+            return Err(AppError::Business(message.into()));
+        }
+    }
+    Ok(())
 }
 
 async fn payment_page(
@@ -420,6 +465,14 @@ fn signature_params(request: &CreateOrder) -> BTreeMap<String, String> {
         params.insert("extParam".into(), ext_param.to_owned());
     }
     params
+}
+
+fn query_signature_params(query: &OrderQuery) -> BTreeMap<String, String> {
+    BTreeMap::from([
+        ("merchantNo".into(), query.merchant_no.clone()),
+        ("outTradeNo".into(), query.out_trade_no.clone()),
+        ("timestamp".into(), query.timestamp.to_string()),
+    ])
 }
 
 fn generate_order_no() -> String {

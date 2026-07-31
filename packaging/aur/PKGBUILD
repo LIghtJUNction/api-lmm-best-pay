@@ -23,8 +23,8 @@ source=(
 sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
 
 build() {
-    cd "${srcdir}/${pkgname}/fastpay-server-rust"
-    cargo build --release --locked
+    cd "${srcdir}/${pkgname}"
+    cargo build --release --locked --package fastpay-server
 
     cd "${srcdir}/${pkgname}/fastpay-admin"
     npm ci --no-audit --no-fund
@@ -36,9 +36,9 @@ build() {
 }
 
 check() {
-    cd "${srcdir}/${pkgname}/fastpay-server-rust"
-    cargo test --all-targets --locked
-    python -m unittest discover -s tools -p 'test_*.py'
+    cd "${srcdir}/${pkgname}"
+    cargo test --workspace --all-targets --locked
+    python -m unittest discover -s crates/fastpay-server/tools -p 'test_*.py'
 
     cd "${srcdir}/${pkgname}/fastpay-merchant"
     npm test
@@ -49,9 +49,9 @@ package() {
     local appdir="${pkgdir}/usr/share/${pkgname}"
     local docdir="${pkgdir}/usr/share/doc/${pkgname}"
 
-    install -Dm755 "${upstream}/fastpay-server-rust/target/release/fastpay-server" \
+    install -Dm755 "${upstream}/target/release/fastpay-server" \
         "${pkgdir}/usr/bin/fastpay-server"
-    install -Dm755 "${upstream}/fastpay-server-rust/tools/migrate_mysql_to_sqlite.py" \
+    install -Dm755 "${upstream}/crates/fastpay-server/tools/migrate_mysql_to_sqlite.py" \
         "${appdir}/tools/migrate_mysql_to_sqlite.py"
 
     install -d "${appdir}/web/fastpay-admin" "${appdir}/web/fastpay-merchant"

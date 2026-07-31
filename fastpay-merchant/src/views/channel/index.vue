@@ -163,7 +163,7 @@
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Connection, Plus, ChatDotRound, Wallet, CopyDocument, Warning, View, Hide } from '@element-plus/icons-vue'
-import { getChannelList, addChannel, updateChannel, updateChannelStatus, deleteChannel, getNotifyConfig, getMerchantInfo } from '@/api'
+import { getChannelList, addChannel, updateChannel, updateChannelStatus, deleteChannel, getNotifyConfig } from '@/api'
 
 // 通道列表
 const channelList = ref([])
@@ -291,16 +291,10 @@ const handleViewTemplate = async (row) => {
   try {
     const res = await getNotifyConfig()
     callbackUrl.value = res.data?.callbackUrl || `${window.location.origin}/fastpay-server/api/notify/callback`
+    notifySecret.value = res.data?.listenerSecret || ''
   } catch (error) {
     // 如果获取失败，使用默认值
     callbackUrl.value = `${window.location.origin}/fastpay-server/api/notify/callback`
-  }
-  
-  // 获取商户的 API Secret
-  try {
-    const merchantRes = await getMerchantInfo()
-    notifySecret.value = merchantRes.data?.apiSecret || ''
-  } catch (error) {
     notifySecret.value = ''
   }
   

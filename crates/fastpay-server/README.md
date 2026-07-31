@@ -33,7 +33,7 @@ uses isolated temporary databases.
 - `GET /api/pay/result/{orderNo}`
 - `POST /api/notify/callback`
 - `GET /ws/pay/{merchantNo}/{outTradeNo}`
-- legacy uppercase MD5 merchant signatures
+- Ed25519 merchant request and platform callback signatures
 - listener HMAC-SHA256 signatures
 - atomic payment confirmation and aggregate updates
 - merchant callback delivery and 1/2/4/8/16-minute retry scheduling

@@ -5,15 +5,19 @@ use axum::{
     http::{Request, StatusCode},
 };
 use fastpay_server::{
-    build_app_with_pool, config::Config, db::connect, notify::generate_listener_sign,
-    sign::generate_sign,
+    build_app_with_pool,
+    config::Config,
+    db::connect,
+    notify::generate_listener_sign,
+    sign::{generate_key_pair, generate_sign},
 };
 use http_body_util::BodyExt;
+use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde_json::Value;
 use tempfile::TempDir;
 use tower::ServiceExt;
 
-async fn test_app() -> (axum::Router, TempDir) {
+async fn test_app() -> (axum::Router, TempDir, String) {
     let directory = tempfile::tempdir().unwrap_or_else(|error| {
         panic!("temporary directory should be created: {error}");
     });
@@ -32,11 +36,14 @@ async fn test_app() -> (axum::Router, TempDir) {
         .await
         .unwrap_or_else(|error| panic!("test router should build: {error}"));
 
+    let signing_keys = generate_key_pair();
     sqlx::query(
         "INSERT INTO fp_merchant \
-         (id, merchant_no, merchant_name, username, password, api_key, api_secret, status) \
-         VALUES (1, 'M10001', '测试商户', 'merchant', 'hash', 'key', 'secret', 1)",
+         (id, merchant_no, merchant_name, username, password, api_key, api_secret, \
+          api_public_key, status) VALUES \
+         (1, 'M10001', '测试商户', 'merchant', 'hash', 'key', 'secret', ?, 1)",
     )
+    .bind(signing_keys.public_key)
     .execute(&pool)
     .await
     .unwrap_or_else(|error| panic!("merchant fixture should insert: {error}"));
@@ -64,12 +71,17 @@ async fn test_app() -> (axum::Router, TempDir) {
     .await
     .unwrap_or_else(|error| panic!("QR fixture should insert: {error}"));
 
-    (app, directory)
+    (app, directory, signing_keys.private_key)
+}
+
+fn sign_request(params: &BTreeMap<String, String>, private_key: &str) -> String {
+    generate_sign(params, private_key)
+        .unwrap_or_else(|error| panic!("test request should sign: {error}"))
 }
 
 #[tokio::test]
 async fn service_info_should_report_the_rust_sqlite_runtime() {
-    let (app, _directory) = test_app().await;
+    let (app, _directory, _private_key) = test_app().await;
     let response = app
         .oneshot(
             Request::get("/fastpay-server/api/info")
@@ -100,7 +112,7 @@ async fn service_info_should_report_the_rust_sqlite_runtime() {
 
 #[tokio::test]
 async fn prefixed_service_root_should_report_the_rust_sqlite_runtime() {
-    let (app, _directory) = test_app().await;
+    let (app, _directory, _private_key) = test_app().await;
     let response = app
         .oneshot(
             Request::get("/fastpay-server/")
@@ -131,7 +143,7 @@ async fn prefixed_service_root_should_report_the_rust_sqlite_runtime() {
 
 #[tokio::test]
 async fn create_order_should_return_at_least_ten_minutes_of_ttl() {
-    let (app, _directory) = test_app().await;
+    let (app, _directory, private_key) = test_app().await;
     let timestamp = chrono::Utc::now().timestamp();
     let params = BTreeMap::from([
         ("merchantNo".into(), "M10001".into()),
@@ -142,7 +154,7 @@ async fn create_order_should_return_at_least_ten_minutes_of_ttl() {
         ("subject".into(), "测试订单".into()),
         ("timestamp".into(), timestamp.to_string()),
     ]);
-    let sign = generate_sign(&params, "secret");
+    let sign = sign_request(&params, &private_key);
     let request_body = serde_json::json!({
         "merchantNo": "M10001",
         "outTradeNo": "ORDER-1",
@@ -183,7 +195,7 @@ async fn create_order_should_return_at_least_ten_minutes_of_ttl() {
 
 #[tokio::test]
 async fn create_order_should_reject_invalid_signature_without_writing_order() {
-    let (app, _directory) = test_app().await;
+    let (app, _directory, _private_key) = test_app().await;
     let body = serde_json::json!({
         "merchantNo": "M10001",
         "outTradeNo": "ORDER-BAD-SIGN",
@@ -218,7 +230,7 @@ async fn create_order_should_reject_invalid_signature_without_writing_order() {
 
 #[tokio::test]
 async fn signed_listener_callback_should_atomically_confirm_matching_order() {
-    let (app, _directory) = test_app().await;
+    let (app, _directory, private_key) = test_app().await;
     let timestamp = chrono::Utc::now().timestamp();
     let params = BTreeMap::from([
         ("merchantNo".into(), "M10001".into()),
@@ -237,7 +249,7 @@ async fn signed_listener_callback_should_atomically_confirm_matching_order() {
         "amount": "8.88",
         "subject": "回调测试",
         "timestamp": timestamp,
-        "sign": generate_sign(&params, "secret")
+        "sign": sign_request(&params, &private_key)
     });
     let create_response = app
         .clone()
@@ -273,9 +285,19 @@ async fn signed_listener_callback_should_atomically_confirm_matching_order() {
         .unwrap_or_else(|error| panic!("notify request should complete: {error}"));
     assert_eq!(notify_response.status(), StatusCode::OK);
 
+    let query_timestamp = chrono::Utc::now().timestamp();
+    let query_params = BTreeMap::from([
+        ("merchantNo".into(), "M10001".into()),
+        ("outTradeNo".into(), "ORDER-NOTIFY".into()),
+        ("timestamp".into(), query_timestamp.to_string()),
+    ]);
+    let query_sign = sign_request(&query_params, &private_key);
+    let query_sign = utf8_percent_encode(&query_sign, NON_ALPHANUMERIC);
     let query_response = app
         .oneshot(
-            Request::get("/api/pay/query?merchantNo=M10001&outTradeNo=ORDER-NOTIFY")
+            Request::get(format!(
+                "/api/pay/query?merchantNo=M10001&outTradeNo=ORDER-NOTIFY&timestamp={query_timestamp}&sign={query_sign}"
+            ))
                 .body(Body::empty())
                 .unwrap_or_else(|error| panic!("query request should build: {error}")),
         )

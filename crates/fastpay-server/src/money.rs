@@ -27,7 +27,7 @@ impl Money {
         self.cents
     }
 
-    /// Returns the decimal spelling used by the MD5 signature contract.
+    /// Returns the decimal spelling preserved by the payment signature contract.
     #[must_use]
     pub fn signing_value(&self) -> &str {
         &self.signing_value

@@ -6,13 +6,12 @@
 ## 1. 构建与验证
 
 ```bash
-cd fastpay-server-rust
-cargo test --all-targets --locked
-cargo clippy --all-targets --all-features --locked -- -D warnings
-cargo build --release --locked
+cargo test --workspace --all-targets --locked
+cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+cargo build --release --locked --package fastpay-server
 
-(cd ../fastpay-admin && npm ci --no-audit --no-fund && npm run build)
-(cd ../fastpay-merchant && npm ci --no-audit --no-fund && npm test && npm run build)
+(cd fastpay-admin && npm ci --no-audit --no-fund && npm run build)
+(cd fastpay-merchant && npm ci --no-audit --no-fund && npm test && npm run build)
 ```
 
 也可使用 `packaging/aur/` 创建 `0.1.0` Arch 包。包内不声明 JVM 或数据库守护进程。
@@ -28,7 +27,14 @@ sudo install -m 0640 -o root -g fastpay-server \
 sudoedit /etc/api-lmm-best-pay/server.env
 ```
 
-必须设置随机 JWT 密钥、管理员初始密码、页面域名和回调地址。数据库 URL 使用：
+必须设置随机 JWT 密钥、管理员初始密码、页面域名、回调地址和平台 Ed25519 私钥。
+首次部署可生成 Base64 32 字节种子，写入 `FASTPAY_PLATFORM_PRIVATE_KEY` 后长期保存：
+
+```bash
+openssl rand -base64 32
+```
+
+轮换该私钥会使商户端保存的平台公钥立即失效，必须协调更新。数据库 URL 使用：
 
 ```text
 sqlite:///var/lib/api-lmm-best-pay/fastpay.db
@@ -39,7 +45,7 @@ sqlite:///var/lib/api-lmm-best-pay/fastpay.db
 ## 3. systemd 与 CPU 配额
 
 ```bash
-sudo install -m 0755 fastpay-server-rust/target/release/fastpay-server /usr/bin/
+sudo install -m 0755 target/release/fastpay-server /usr/bin/
 sudo install -m 0644 deploy/archdmit/fastpay-server.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now fastpay-server.service

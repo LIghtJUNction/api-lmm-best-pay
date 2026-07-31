@@ -43,7 +43,7 @@ struct ListenerChannel {
     pay_type: String,
     channel_status: i64,
     merchant_status: i64,
-    api_secret: String,
+    listener_secret: String,
 }
 
 #[derive(Debug, FromRow)]
@@ -65,7 +65,7 @@ async fn callback(
         .ok_or_else(|| AppError::Business("通道ID不能为空".into()))?;
     let channel = sqlx::query_as::<_, ListenerChannel>(
         "SELECT c.merchant_id, c.pay_type, c.status AS channel_status, \
-                m.status AS merchant_status, m.api_secret \
+                m.status AS merchant_status, m.api_secret AS listener_secret \
          FROM fp_merchant_channel c \
          JOIN fp_merchant m ON m.id = c.merchant_id \
          WHERE c.id = ? AND c.deleted = 0 AND m.deleted = 0",
@@ -84,7 +84,7 @@ async fn callback(
     if !verify_listener_sign(
         &notification.timestamp,
         &notification.sign,
-        &channel.api_secret,
+        &channel.listener_secret,
         Utc::now().timestamp_millis(),
     ) {
         return Err(AppError::Business("签名验证失败".into()));

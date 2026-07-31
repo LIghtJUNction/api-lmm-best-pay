@@ -22,7 +22,6 @@ struct CallbackOrder {
     ext_param: Option<String>,
     notify_url: Option<String>,
     merchant_no: String,
-    api_secret: String,
 }
 
 #[derive(Debug, FromRow)]
@@ -81,7 +80,7 @@ async fn deliver(state: &AppState, order_no: &str) -> Result<(), AppError> {
     let order = sqlx::query_as::<_, CallbackOrder>(
         "SELECT o.order_no, o.out_trade_no, o.amount_cents, o.pay_amount_cents, \
                 o.pay_type, o.status, o.pay_time, o.ext_param, o.notify_url, \
-                m.merchant_no, m.api_secret \
+                m.merchant_no \
          FROM fp_pay_order o JOIN fp_merchant m ON m.id = o.merchant_id \
          WHERE o.order_no = ?",
     )
@@ -96,7 +95,9 @@ async fn deliver(state: &AppState, order_no: &str) -> Result<(), AppError> {
     };
 
     let mut params = callback_params(&order);
-    params.insert("sign".into(), generate_sign(&params, &order.api_secret));
+    let signature = generate_sign(&params, &state.config.platform_private_key)
+        .map_err(|error| AppError::Configuration(error.to_string()))?;
+    params.insert("sign".into(), signature);
     let result = reqwest::Client::builder()
         .timeout(CALLBACK_TIMEOUT)
         .build()
@@ -156,6 +157,7 @@ fn callback_params(order: &CallbackOrder) -> BTreeMap<String, String> {
         ),
         ("payType".into(), order.pay_type.clone()),
         ("status".into(), order.status.to_string()),
+        ("signType".into(), "Ed25519".into()),
         ("payTime".into(), pay_time),
         ("timestamp".into(), Utc::now().timestamp().to_string()),
     ]);
