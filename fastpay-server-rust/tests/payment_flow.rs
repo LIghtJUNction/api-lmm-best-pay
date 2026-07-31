@@ -99,6 +99,37 @@ async fn service_info_should_report_the_rust_sqlite_runtime() {
 }
 
 #[tokio::test]
+async fn prefixed_service_root_should_report_the_rust_sqlite_runtime() {
+    let (app, _directory) = test_app().await;
+    let response = app
+        .oneshot(
+            Request::get("/fastpay-server/")
+                .body(Body::empty())
+                .unwrap_or_else(|error| panic!("request should build: {error}")),
+        )
+        .await
+        .unwrap_or_else(|error| panic!("request should complete: {error}"));
+    let status = response.status();
+    let body = response
+        .into_body()
+        .collect()
+        .await
+        .unwrap_or_else(|error| panic!("response should read: {error}"))
+        .to_bytes();
+    let json: Value = serde_json::from_slice(&body)
+        .unwrap_or_else(|error| panic!("response should be JSON: {error}"));
+
+    assert_eq!(
+        (status, &json["runtime"], &json["database"]),
+        (
+            StatusCode::OK,
+            &Value::String("rust".into()),
+            &Value::String("sqlite".into())
+        )
+    );
+}
+
+#[tokio::test]
 async fn create_order_should_return_at_least_ten_minutes_of_ttl() {
     let (app, _directory) = test_app().await;
     let timestamp = chrono::Utc::now().timestamp();

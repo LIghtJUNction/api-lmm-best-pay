@@ -71,6 +71,7 @@ pub async fn build_app_with_pool(
     let service_routes = service_routes.merge(backoffice_routes());
 
     Ok(Router::new()
+        .route("/fastpay-server/", get(index))
         .merge(service_routes.clone())
         .nest("/fastpay-server", service_routes)
         .layer(CorsLayer::permissive())
