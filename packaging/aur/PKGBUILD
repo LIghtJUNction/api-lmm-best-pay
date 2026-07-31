@@ -1,6 +1,6 @@
 pkgname=api-lmm-best-pay
 pkgver=1.0.0
-pkgrel=3
+pkgrel=4
 pkgdesc='Self-hosted personal payment platform with Spring Boot services and Vue frontends'
 arch=('any')
 url='https://github.com/LIghtJUNction/api-lmm-best-pay'
@@ -14,7 +14,7 @@ backup=(
 )
 install='api-lmm-best-pay.install'
 
-_commit='50cf37312c7ca54cf28041fbed9a3331152f8e3b'
+_commit='7039be10d11ac936bdbb34c093297ff44f8453ed'
 source=(
     "${pkgname}-${_commit}.tar.gz::https://github.com/LIghtJUNction/api-lmm-best-pay/archive/${_commit}.tar.gz"
     'fastpay-server.service'
@@ -27,7 +27,7 @@ source=(
     'README.md'
 )
 sha256sums=(
-    '05c4fd6462b936a031e2ebb1cf84bb64639e9c854651457e70ab96c4b5192373'
+    'a93d875ec262a5c6125e395acde566de9c2bb5a944b2a47d311e3f079803a1ed'
     '63e58fc932012932e78159b30585d18e6f1a3362e40b1274bf2c68656dc3ea34'
     '662cfd7061a587fc2c358a505f673b4f131fba85e2c5125018d7747250a41bd6'
     'a820ceb2323263c748bdc3999c638da148e2711fdb16b92127bb2ecef986908d'
