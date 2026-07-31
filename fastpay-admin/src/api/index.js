@@ -63,13 +63,6 @@ export function updateMerchantStatus(id, status) {
   return request.put(`/admin/merchant/${id}/status`, null, { params: { status } })
 }
 
-/**
- * 重置商户API密钥
- */
-export function resetMerchantApiKey(id) {
-  return request.post(`/admin/merchant/${id}/reset-key`)
-}
-
 // ==================== 店铺管理 ====================
 
 /**

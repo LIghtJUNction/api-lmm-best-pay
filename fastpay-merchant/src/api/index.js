@@ -34,10 +34,10 @@ export function updateCallbackConfig(data) {
 }
 
 /**
- * 重置API密钥
+ * 登记 Ed25519 公钥
  */
-export function resetApiKey() {
-  return request.post('/merchant/reset-key')
+export function updatePublicKey(data) {
+  return request.put('/merchant/public-key', data)
 }
 
 // ==================== 店铺管理 ====================

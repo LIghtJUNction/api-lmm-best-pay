@@ -29,7 +29,7 @@ pub fn backoffice_routes() -> Router<AppState> {
         .route("/api/merchant/info", get(merchant_info))
         .route("/api/merchant/dashboard", get(merchant_dashboard))
         .route("/api/merchant/callback-config", put(update_callback_config))
-        .route("/api/merchant/reset-key", post(reset_own_api_key))
+        .route("/api/merchant/public-key", put(update_own_public_key))
         .route("/api/merchant/notify/config", get(notify_config))
         .merge(resources::routes())
 }
@@ -399,15 +399,19 @@ async fn update_callback_config(
     Ok(Json(ApiResponse::success(())))
 }
 
-async fn reset_own_api_key(
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PublicKeyInput {
+    public_key: String,
+}
+
+async fn update_own_public_key(
     State(state): State<AppState>,
     user: AuthUser,
+    Json(input): Json<PublicKeyInput>,
 ) -> Result<Json<ApiResponse<resources::MerchantView>>, AppError> {
     let merchant_id = user.require_merchant()?;
-    let private_key = resources::reset_api_key(&state, merchant_id).await?;
-    let merchant = resources::fetch_merchant(&state, merchant_id)
-        .await?
-        .with_private_key(private_key);
+    let merchant = resources::set_public_key(&state, merchant_id, &input.public_key).await?;
     Ok(Json(ApiResponse::success(merchant)))
 }
 

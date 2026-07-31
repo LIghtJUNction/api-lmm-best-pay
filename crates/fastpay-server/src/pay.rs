@@ -316,7 +316,7 @@ fn verify_merchant_signature(
     let public_key = public_key
         .filter(|value| !value.is_empty())
         .ok_or_else(|| {
-            AppError::Business("商户未配置 Ed25519 公钥，请先在开发配置中轮换 API 密钥".into())
+            AppError::Business("商户未配置 Ed25519 公钥，请先在开发配置中登记公钥".into())
         })?;
     if !verify_sign(params, signature, public_key) {
         return Err(AppError::Business("签名验证失败".into()));

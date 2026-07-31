@@ -3,9 +3,7 @@ use axum::{
     body::Body,
     http::{Request, StatusCode},
 };
-use fastpay_server::{
-    build_app_with_pool, config::Config, db::connect, sign::public_key_from_private,
-};
+use fastpay_server::{build_app_with_pool, config::Config, db::connect, sign::generate_key_pair};
 use http_body_util::BodyExt;
 use serde_json::Value;
 use sqlx::SqlitePool;
@@ -203,7 +201,7 @@ async fn merchant_should_not_read_another_merchants_shop() {
 }
 
 #[tokio::test]
-async fn rotated_private_key_should_be_returned_once_and_never_persisted() {
+async fn merchant_should_register_a_locally_generated_public_key_without_uploading_private_key() {
     let (app, pool, _directory) = test_app().await;
     sqlx::query(
         "INSERT INTO fp_merchant \
@@ -215,23 +213,19 @@ async fn rotated_private_key_should_be_returned_once_and_never_persisted() {
     .await
     .unwrap_or_else(|error| panic!("merchant fixture should insert: {error}"));
     let token = login(app.clone(), "/api/merchant/login", "merchant", "secret").await;
+    let local_key_pair = generate_key_pair();
 
-    let (_status, rotated) = json_request(
+    let (_status, updated) = json_request(
         app.clone(),
-        "POST",
-        "/api/merchant/reset-key",
+        "PUT",
+        "/api/merchant/public-key",
         Some(&token),
-        Value::Null,
+        serde_json::json!({"publicKey": local_key_pair.public_key}),
     )
     .await;
-    let private_key = rotated["data"]["apiPrivateKey"]
+    let returned_public_key = updated["data"]["apiPublicKey"]
         .as_str()
-        .unwrap_or_else(|| panic!("rotation should return private key once: {rotated}"));
-    let returned_public_key = rotated["data"]["apiPublicKey"]
-        .as_str()
-        .unwrap_or_else(|| panic!("rotation should return public key: {rotated}"));
-    let derived_public_key = public_key_from_private(private_key)
-        .unwrap_or_else(|error| panic!("returned private key should be valid: {error}"));
+        .unwrap_or_else(|| panic!("registration should return public key: {updated}"));
 
     let (_status, info) = json_request(
         app.clone(),
@@ -254,23 +248,62 @@ async fn rotated_private_key_should_be_returned_once_and_never_persisted() {
             .fetch_one(&pool)
             .await
             .unwrap_or_else(|error| panic!("listener secret should read: {error}"));
+    let stored_api_key: String =
+        sqlx::query_scalar("SELECT api_key FROM fp_merchant WHERE merchant_no = 'M1'")
+            .fetch_one(&pool)
+            .await
+            .unwrap_or_else(|error| panic!("API key should read: {error}"));
 
     assert_eq!(
         (
-            derived_public_key.as_str(),
             returned_public_key,
             info["data"]["apiPrivateKey"].as_str(),
             info["data"]["listenerSecret"].as_str(),
             notify_config["data"]["listenerSecret"].as_str(),
             stored_listener_secret.as_str(),
+            stored_api_key.as_str(),
         ),
         (
-            returned_public_key,
-            returned_public_key,
+            local_key_pair.public_key.as_str(),
             None,
             None,
             Some("listener-secret"),
-            "listener-secret"
+            "listener-secret",
+            "key",
         )
+    );
+}
+
+#[tokio::test]
+async fn merchant_public_key_registration_should_reject_invalid_key_material() {
+    let (app, pool, _directory) = test_app().await;
+    sqlx::query(
+        "INSERT INTO fp_merchant \
+         (merchant_no, merchant_name, username, password, api_key, api_secret, status) \
+         VALUES ('M1', '商户一', 'merchant', '5ebe2294ecd0e0f08eab7690d2a6ee69', \
+                 'key', 'listener-secret', 1)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap_or_else(|error| panic!("merchant fixture should insert: {error}"));
+    let token = login(app.clone(), "/api/merchant/login", "merchant", "secret").await;
+
+    let (_status, response) = json_request(
+        app,
+        "PUT",
+        "/api/merchant/public-key",
+        Some(&token),
+        serde_json::json!({"publicKey": "not-a-public-key"}),
+    )
+    .await;
+    let stored_public_key: Option<String> =
+        sqlx::query_scalar("SELECT api_public_key FROM fp_merchant WHERE merchant_no = 'M1'")
+            .fetch_one(&pool)
+            .await
+            .unwrap_or_else(|error| panic!("public key should read: {error}"));
+
+    assert_eq!(
+        (response["code"].as_i64(), stored_public_key),
+        (Some(500), None)
     );
 }
