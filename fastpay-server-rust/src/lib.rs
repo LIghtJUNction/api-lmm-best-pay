@@ -16,7 +16,7 @@ use axum::{Router, routing::get};
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
 
 use crate::{
-    config::Config, db::connect, error::AppError, hub::PaymentHub,
+    backoffice::backoffice_routes, config::Config, db::connect, error::AppError, hub::PaymentHub,
     merchant_notify::spawn_retry_worker, notify::notify_routes, pay::pay_routes,
     websocket::websocket_routes,
 };
@@ -57,6 +57,7 @@ pub async fn build_app_with_pool(
         config,
         hub: PaymentHub::default(),
     };
+    backoffice::initialize_default_admin(&state).await?;
     spawn_retry_worker(state.clone());
     let service_routes = Router::new()
         .route("/", get(index))
@@ -66,6 +67,7 @@ pub async fn build_app_with_pool(
         .merge(pay_routes())
         .merge(notify_routes())
         .merge(websocket_routes());
+    let service_routes = service_routes.merge(backoffice_routes());
 
     Ok(Router::new()
         .merge(service_routes.clone())
@@ -86,3 +88,5 @@ async fn index() -> axum::Json<serde_json::Value> {
 async fn health() -> axum::Json<serde_json::Value> {
     axum::Json(serde_json::json!({"status": "UP"}))
 }
+pub mod auth;
+pub mod backoffice;

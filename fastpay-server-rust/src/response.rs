@@ -31,8 +31,13 @@ impl<T> ApiResponse<T> {
 
     /// Creates a business-error response matching the Java service.
     pub fn error(message: impl Into<String>) -> Self {
+        Self::failure(500, message)
+    }
+
+    /// Creates a failure response with a Java-compatible application code.
+    pub fn failure(code: u16, message: impl Into<String>) -> Self {
         Self {
-            code: 500,
+            code,
             message: message.into(),
             data: None,
             timestamp: now_millis(),

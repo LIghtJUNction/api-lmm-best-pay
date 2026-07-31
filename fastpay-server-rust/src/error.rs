@@ -14,6 +14,12 @@ pub enum AppError {
     /// A request violates a business rule.
     #[error("{0}")]
     Business(String),
+    /// Authentication is absent or expired.
+    #[error("{0}")]
+    Unauthorized(String),
+    /// Authentication is valid but has the wrong role.
+    #[error("{0}")]
+    Forbidden(String),
     /// An internal `SQLite` operation failed.
     #[error("database operation failed")]
     Database(#[from] sqlx::Error),
@@ -27,6 +33,12 @@ impl IntoResponse for AppError {
         match self {
             Self::Business(message) | Self::Configuration(message) => {
                 Json(ApiResponse::<()>::error(message)).into_response()
+            }
+            Self::Unauthorized(message) => {
+                Json(ApiResponse::<()>::failure(401, message)).into_response()
+            }
+            Self::Forbidden(message) => {
+                Json(ApiResponse::<()>::failure(403, message)).into_response()
             }
             Self::Database(error) => {
                 tracing::error!(%error, "SQLite request failed");
