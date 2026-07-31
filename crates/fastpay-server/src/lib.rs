@@ -12,7 +12,7 @@ pub mod response;
 pub mod sign;
 pub mod websocket;
 
-use axum::{Router, routing::get};
+use axum::{Router, extract::State, routing::get};
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
 
 use crate::{
@@ -91,13 +91,17 @@ async fn health() -> axum::Json<serde_json::Value> {
     axum::Json(serde_json::json!({"status": "UP"}))
 }
 
-async fn info() -> axum::Json<crate::response::ApiResponse<serde_json::Value>> {
+async fn info(
+    State(state): State<AppState>,
+) -> axum::Json<crate::response::ApiResponse<serde_json::Value>> {
     axum::Json(crate::response::ApiResponse::success(serde_json::json!({
         "name": "Fast 易支付",
         "description": "个人免签支付平台 API",
         "version": env!("CARGO_PKG_VERSION"),
         "runtime": "rust",
         "database": "sqlite",
+        "signatureAlgorithm": "Ed25519",
+        "platformPublicKey": state.config.platform_public_key,
         "endpoints": {
             "管理后台登录": "POST /api/admin/login",
             "管理后台控制台": "GET /api/admin/dashboard",

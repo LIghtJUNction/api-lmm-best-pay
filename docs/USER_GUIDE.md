@@ -5,8 +5,8 @@
 首次启动由环境变量创建管理员。登录后可管理商户、店铺、通道、收款码和订单，并可
 手动确认/关闭订单或重发商户通知。
 
-创建商户后，把登录账号交给商户本人。API Secret 应通过安全渠道交付；重置 Secret
-会立即使旧签名失效。
+创建商户后，系统会返回一次 Ed25519 私钥。管理员必须通过安全渠道交付，平台不会
+保存且无法找回。轮换 API 密钥会立即使旧私钥失效，但不会改动手机监听 Secret。
 
 ## 商户后台
 
@@ -16,31 +16,39 @@
 2. 创建微信或支付宝通道。
 3. 为店铺上传对应收款码。
 4. 在开发配置中设置回调 URL。
-5. 使用商户编号、店铺编号和 API Secret 进行签名下单。
+5. 在开发配置中轮换并妥善保存 Ed25519 私钥，使用它签名下单。
 
 ## 签名
 
-请求签名采用兼容协议：
+请求签名采用 Ed25519：
 
 1. 移除 `sign` 字段并忽略空值。
 2. 按参数名升序排列。
 3. 用 `&` 拼接 `key=value`。
-4. 追加 `&key=API_SECRET`。
-5. 计算 MD5 并转为大写十六进制。
+4. 使用 Base64 解码后的 32 字节商户私钥，对拼接结果的 UTF-8 字节签名。
+5. 将 64 字节签名编码为标准 Base64，写入 `sign`。
+
+平台仅保存商户公钥。私钥只在创建商户或轮换密钥时返回一次，不要写入浏览器
+`localStorage`、日志或源代码仓库。
 
 Rust 示例：
 
 ```rust
 use std::collections::BTreeMap;
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use ed25519_dalek::{Signer, SigningKey};
 
-fn sign(params: &BTreeMap<&str, String>, secret: &str) -> String {
+fn sign(params: &BTreeMap<&str, String>, private_key: &str) -> Result<String, Box<dyn std::error::Error>> {
     let canonical = params
         .iter()
         .filter(|(_, value)| !value.is_empty())
         .map(|(key, value)| format!("{key}={value}"))
         .collect::<Vec<_>>()
         .join("&");
-    format!("{:X}", md5::compute(format!("{canonical}&key={secret}")))
+    let seed: [u8; 32] = STANDARD.decode(private_key)?.try_into()
+        .map_err(|_| "private key must contain 32 bytes")?;
+    let signature = SigningKey::from_bytes(&seed).sign(canonical.as_bytes());
+    Ok(STANDARD.encode(signature.to_bytes()))
 }
 ```
 
@@ -57,7 +65,7 @@ fn sign(params: &BTreeMap<&str, String>, secret: &str) -> String {
   "subject": "测试商品",
   "payType": "alipay",
   "timestamp": 1785468000,
-  "sign": "UPPERCASE_MD5"
+  "sign": "BASE64_ED25519_SIGNATURE"
 }
 ```
 
@@ -83,8 +91,10 @@ fn sign(params: &BTreeMap<&str, String>, secret: &str) -> String {
 
 ## 商户回调
 
-订单确认后服务向订单 `notifyUrl` 或商户默认回调 URL 发送表单。商户必须复算签名、
-核对订单号和金额，完成幂等业务处理后返回纯文本 `success`。其他响应会触发
+订单确认后服务向订单 `notifyUrl` 或商户默认回调 URL 发送表单。平台使用
+`FASTPAY_PLATFORM_PRIVATE_KEY` 对非空参数（含 `signType=Ed25519`，不含 `sign`）
+签名。商户从 `GET /api/info` 获取 `platformPublicKey` 验签，然后核对订单号和金额，
+完成幂等业务处理后返回纯文本 `success`。其他响应会触发
 1/2/4/8/16 分钟重试。
 
 ## WebSocket
@@ -105,7 +115,8 @@ wss://your-domain/fastpay-server/ws/pay/{merchantNo}/{outTradeNo}
 
 ## 常见问题
 
-- “签名验证失败”：检查空值过滤、字段命名、排序、秒级时间戳和 Secret。
+- “签名验证失败”：检查空值过滤、字段命名、排序、UTF-8 编码、秒级时间戳、Base64
+  编码以及私钥是否与商户后台公钥匹配。
 - 页面立即显示过期：确认前端把 Unix 秒转换成毫秒。
 - “当前管理员未配置支付信息”：确认目标商户下存在启用店铺、通道和匹配支付类型的
   启用收款码。

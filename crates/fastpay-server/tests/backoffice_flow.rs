@@ -3,7 +3,9 @@ use axum::{
     body::Body,
     http::{Request, StatusCode},
 };
-use fastpay_server::{build_app_with_pool, config::Config, db::connect};
+use fastpay_server::{
+    build_app_with_pool, config::Config, db::connect, sign::public_key_from_private,
+};
 use http_body_util::BodyExt;
 use serde_json::Value;
 use sqlx::SqlitePool;
@@ -198,4 +200,77 @@ async fn merchant_should_not_read_another_merchants_shop() {
     .await;
 
     assert_ne!(json["code"], 200);
+}
+
+#[tokio::test]
+async fn rotated_private_key_should_be_returned_once_and_never_persisted() {
+    let (app, pool, _directory) = test_app().await;
+    sqlx::query(
+        "INSERT INTO fp_merchant \
+         (merchant_no, merchant_name, username, password, api_key, api_secret, status) \
+         VALUES ('M1', '商户一', 'merchant', '5ebe2294ecd0e0f08eab7690d2a6ee69', \
+                 'key', 'listener-secret', 1)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap_or_else(|error| panic!("merchant fixture should insert: {error}"));
+    let token = login(app.clone(), "/api/merchant/login", "merchant", "secret").await;
+
+    let (_status, rotated) = json_request(
+        app.clone(),
+        "POST",
+        "/api/merchant/reset-key",
+        Some(&token),
+        Value::Null,
+    )
+    .await;
+    let private_key = rotated["data"]["apiPrivateKey"]
+        .as_str()
+        .unwrap_or_else(|| panic!("rotation should return private key once: {rotated}"));
+    let returned_public_key = rotated["data"]["apiPublicKey"]
+        .as_str()
+        .unwrap_or_else(|| panic!("rotation should return public key: {rotated}"));
+    let derived_public_key = public_key_from_private(private_key)
+        .unwrap_or_else(|error| panic!("returned private key should be valid: {error}"));
+
+    let (_status, info) = json_request(
+        app.clone(),
+        "GET",
+        "/api/merchant/info",
+        Some(&token),
+        Value::Null,
+    )
+    .await;
+    let (_status, notify_config) = json_request(
+        app,
+        "GET",
+        "/api/merchant/notify/config",
+        Some(&token),
+        Value::Null,
+    )
+    .await;
+    let stored_listener_secret: String =
+        sqlx::query_scalar("SELECT api_secret FROM fp_merchant WHERE merchant_no = 'M1'")
+            .fetch_one(&pool)
+            .await
+            .unwrap_or_else(|error| panic!("listener secret should read: {error}"));
+
+    assert_eq!(
+        (
+            derived_public_key.as_str(),
+            returned_public_key,
+            info["data"]["apiPrivateKey"].as_str(),
+            info["data"]["listenerSecret"].as_str(),
+            notify_config["data"]["listenerSecret"].as_str(),
+            stored_listener_secret.as_str(),
+        ),
+        (
+            returned_public_key,
+            returned_public_key,
+            None,
+            None,
+            Some("listener-secret"),
+            "listener-secret"
+        )
+    );
 }

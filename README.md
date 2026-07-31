@@ -8,7 +8,7 @@ Rust，数据存储使用嵌入式 SQLite；生产运行不需要 JVM 或独立�
 - 管理员与商户独立登录、权限隔离和数据看板
 - 商户、店铺、支付通道、收款码与订单管理
 - 页面跳转支付和 JSON API 下单
-- MD5 商户签名与监听端 HMAC-SHA256 验签
+- 双向 Ed25519 支付签名与监听端 HMAC-SHA256 验签
 - WebSocket 支付结果推送
 - 商户异步回调及 1/2/4/8/16 分钟重试
 - 订单有效期最少 10 分钟
@@ -27,7 +27,9 @@ Rust，数据存储使用嵌入式 SQLite；生产运行不需要 JVM 或独立�
 
 ```text
 api-lmm-best-pay/
-├── fastpay-server-rust/   # 唯一后端服务与 SQLite migrations
+├── Cargo.toml             # Rust workspace
+├── crates/
+│   └── fastpay-server/    # 唯一后端 crate 与 SQLite migrations
 ├── fastpay-admin/         # 管理后台
 ├── fastpay-merchant/      # 商户后台和支付页
 ├── deploy/archdmit/       # Rust-only systemd/nginx 模板
@@ -40,11 +42,12 @@ api-lmm-best-pay/
 要求 Rust 1.85+、Node.js 22+ 和 npm。
 
 ```bash
-cd fastpay-server-rust
+cd crates/fastpay-server
 cp .env.example .env
 mkdir -p data
 set -a; source .env; set +a
-cargo run
+export FASTPAY_PLATFORM_PRIVATE_KEY="$(openssl rand -base64 32)"
+cargo run --package fastpay-server
 ```
 
 服务默认监听 `127.0.0.1:7002`，启动时会创建 SQLite 数据库并执行迁移。另开终端
@@ -57,18 +60,19 @@ cargo run
 
 首次启动时，若管理员表为空，服务使用 `FASTPAY_ADMIN_USERNAME` 与
 `FASTPAY_ADMIN_PASSWORD` 创建管理员。生产环境必须设置随机且至少 32 字节的
-`FASTPAY_JWT_SECRET`。
+`FASTPAY_JWT_SECRET`，并持久化一份 Base64 编码的 32 字节
+`FASTPAY_PLATFORM_PRIVATE_KEY`；不要在每次重启时重新生成平台签名私钥。
 
 ## 测试
 
 ```bash
-cd fastpay-server-rust
+cd crates/fastpay-server
 cargo fmt --all -- --check
-cargo test --all-targets --locked
-cargo clippy --all-targets --all-features --locked -- -D warnings
+cargo test --workspace --all-targets --locked
+cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 python -m unittest discover -s tools -p 'test_*.py'
 
-cd ../fastpay-admin
+cd ../../fastpay-admin
 npm ci --no-audit --no-fund
 npm run build
 
@@ -91,9 +95,106 @@ npm run build
 | `POST` | `/api/notify/callback` | 监听端收款通知 |
 | `GET` | `/ws/pay/{merchantNo}/{outTradeNo}` | WebSocket 推送 |
 
-签名规则：移除 `sign`，忽略空值，按参数名排序成 `key=value`，用 `&` 连接，最后
-追加 `&key=API_SECRET`，计算 MD5 并转为大写。具体字段见
+签名规则：移除 `sign`，忽略空值，按参数名排序成 `key=value`，用 `&` 连接；商户
+使用 Ed25519 私钥签名该 UTF-8 原文，并把 64 字节签名编码成标准 Base64。平台只
+保存商户公钥，私钥仅在创建或轮换时返回一次。具体字段见
 [使用指南](docs/USER_GUIDE.md)。
+
+## 手机监听回调（SmsForwarder）
+
+手机监听回调与商户业务 `notifyUrl` 是两条不同链路：SmsForwarder 把微信或支付宝
+的收款通知发给 FastPay，FastPay 确认订单后才向商户的 `notifyUrl` 发送业务回调。
+
+### 1. 从商户后台复制配置
+
+登录商户后台，进入“消息通道”，为微信和支付宝分别创建并启用一个通道。点击通道
+的“查看模板”，复制页面生成的回调地址、手机监听 Secret、通道 ID 和消息模板。不要
+照抄旧版截图中的 IP、端口或通道 ID；通道 ID 以当前后台列表为准，删除重建后可能
+变化。
+
+生产环境的监听地址为：
+
+```text
+https://api.lmm.best:9443/fastpay-server/api/notify/callback
+```
+
+其他部署使用：
+
+```text
+https://<域名>[:TLS端口]/fastpay-server/api/notify/callback
+```
+
+### 2. 创建 Webhook 发送通道
+
+在 SmsForwarder 的“发送通道”中点击 `+`，选择 `Webhook`。微信和支付宝必须分别
+创建一个 Webhook；两者使用相同的回调地址和手机监听 Secret，但消息模板中的
+`channelId` 不同。
+
+- 请求方法：`POST`
+- Header：`Content-Type: application/json`
+- Webhook Server：使用上一步复制的监听地址
+- Secret：使用“查看模板”显示的手机监听 Secret，不要添加引号、空格或换行
+- 成功应答关键字：`操作成功`
+- 代理：通常选择“无代理”
+
+不要将成功应答关键字留空。为了兼容旧客户端，业务错误也可能使用 HTTP 200；使用
+`操作成功` 可以避免 SmsForwarder 把“签名验证失败”等错误响应误判为成功。
+
+微信消息模板，将 `CHANNEL_ID` 替换为微信通道的实际数字 ID：
+
+```json
+{"channelId":CHANNEL_ID,"title":"[title]","msg":"[msg]","receiveTime":"[receive_time]","timestamp":"[timestamp]","sign":"[sign]"}
+```
+
+支付宝消息模板，将 `CHANNEL_ID` 替换为支付宝通道的实际数字 ID：
+
+```json
+{"channelId":CHANNEL_ID,"title":"[title]","msg":"[msg]","receiveTime":"[receive_time]","timestamp":"[timestamp]","sign":"[sign]"}
+```
+
+SmsForwarder 会根据 Secret 自动生成 `[timestamp]` 和 `[sign]`，不要把它们换成固定
+值。服务端验签算法为 `HMAC-SHA256(timestamp + "\n" + secret, secret)`，结果使用
+标准 Base64 编码后进行 URL 百分号编码。`timestamp` 必须是当前 Unix 毫秒时间戳。
+
+### 3. 创建通知转发规则
+
+支付宝规则选择“多重匹配”：
+
+```text
+并且 APP包名 等于 com.eg.android.AlipayGphone
+并且 通知标题 包含 成功收款
+发送通道：支付宝 Webhook
+```
+
+微信规则选择“多重匹配”：
+
+```text
+并且 APP包名 等于 com.tencent.mm
+并且 通知标题 等于 微信收款助手
+并且 通知内容 包含 微信支付收款
+发送通道：微信 Webhook
+```
+
+不同应用版本的通知文本可能略有变化。如果规则没有命中，先在 SmsForwarder 的通知
+记录中查看手机实际收到的包名、标题和内容，再收窄匹配条件；不要把规则设为转发全部
+通知。
+
+### 4. 手机权限和测试
+
+必须授予 SmsForwarder“通知使用权”，允许微信、支付宝显示完整收款通知，并允许
+SmsForwarder 后台运行、自启动。关闭针对它的电池优化、后台冻结和省电限制，同时
+开启手机的“自动设置时间”和“自动设置时区”。手机时间与服务器相差超过约两分钟会
+导致签名验证失败。
+
+测试时先创建一笔小额、未过期的真实订单，再完成支付。正确链路为：
+
+```text
+支付通知出现 → 转发规则命中 → Webhook 返回“操作成功” → FastPay 订单变为支付成功
+```
+
+SmsForwarder 的“测试”按钮只能验证网络和签名；测试通知的标题、内容和金额通常无法
+匹配真实待支付订单。若 Webhook 成功但订单未确认，请检查通道是否启用、通道类型是否
+对应微信或支付宝，以及通知金额是否与未过期订单完全一致。
 
 ## 生产部署
 
@@ -102,7 +203,7 @@ Arch Linux 的 Rust-only 部署、SQLite 备份、systemd CPU 配额和 nginx �
 同机 API 中转保留 CPU。
 
 旧数据导入工具位于
-`fastpay-server-rust/tools/migrate_mysql_to_sqlite.py`。它只用于一次性迁移，不是
+`crates/fastpay-server/tools/migrate_mysql_to_sqlite.py`。它只用于一次性迁移，不是
 生产运行依赖；完成切换后可以卸载旧数据库服务。
 
 ## 文档

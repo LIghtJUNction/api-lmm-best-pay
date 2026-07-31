@@ -404,15 +404,15 @@
               <div class="sign-step">
                 <div class="step-badge">3</div>
                 <div class="step-info">
-                  <h4>追加密钥</h4>
-                  <p>在字符串末尾追加 <code>&key=API_SECRET</code></p>
+                  <h4>私钥签名</h4>
+                  <p>使用商户 Ed25519 私钥对 UTF-8 原文签名</p>
                 </div>
               </div>
               <div class="sign-step">
                 <div class="step-badge">4</div>
                 <div class="step-info">
-                  <h4>MD5 加密</h4>
-                  <p>对最终字符串进行 MD5 加密，并将结果转为<strong>大写</strong></p>
+                  <h4>Base64 编码</h4>
+                  <p>将 64 字节签名编码为标准 Base64</p>
                 </div>
               </div>
             </div>
@@ -423,6 +423,7 @@
 {
   "merchantNo": "M12345678",
   "outTradeNo": "ORDER202512050001",
+  "shopNo": "S12345678",
   "amount": "10.00",
   "subject": "测试商品",
   "payType": "wxpay",
@@ -430,16 +431,16 @@
 }
 
 // 步骤1：按参数名ASCII码排序（注意：大写字母排在小写字母前面）
-amount, merchantNo, outTradeNo, payType, subject, timestamp
+amount, merchantNo, outTradeNo, payType, shopNo, subject, timestamp
 
 // 步骤2：拼接字符串
-amount=10.00&merchantNo=M12345678&outTradeNo=ORDER202512050001&payType=wxpay&subject=测试商品&timestamp=1733400000
+amount=10.00&merchantNo=M12345678&outTradeNo=ORDER202512050001&payType=wxpay&shopNo=S12345678&subject=测试商品&timestamp=1733400000
 
-// 步骤3：追加密钥
-amount=10.00&merchantNo=M12345678&outTradeNo=ORDER202512050001&payType=wxpay&subject=测试商品&timestamp=1733400000&key=YOUR_API_SECRET
+// 步骤3：使用 Base64 解码后的 32 字节 Ed25519 私钥签名上述 UTF-8 原文
+signature = Ed25519.sign(UTF8(canonical), Base64.decode(PRIVATE_KEY))
 
-// 步骤4：MD5加密并转大写
-sign = MD5(str).toUpperCase()</pre>
+// 步骤4：标准 Base64 编码
+sign = Base64.encode(signature)</pre>
             </div>
           </section>
 
@@ -486,7 +487,7 @@ const pagePayParams = [
   { name: 'returnUrl', required: false, type: 'String', desc: '支付成功后跳转地址' },
   { name: 'extParam', required: false, type: 'String', desc: '扩展参数，回调时原样返回' },
   { name: 'timestamp', required: true, type: 'Long', desc: '时间戳（秒）' },
-  { name: 'sign', required: true, type: 'String', desc: '签名' }
+  { name: 'sign', required: true, type: 'String', desc: 'Ed25519 签名（标准 Base64）' }
 ]
 
 // 页面跳转支付 - PHP 代码示例
@@ -503,16 +504,21 @@ $params = [
     'timestamp' => time()
 ];
 
-// 生成签名（参数按字母排序后拼接）
+// 生成 Ed25519 签名（需要 PHP sodium 扩展）
 ksort($params);
-$signStr = '';
+$canonicalParts = [];
 foreach ($params as $k => $v) {
     if ($v !== '' && $v !== null) {
-        $signStr .= $k . '=' . $v . '&';
+        $canonicalParts[] = $k . '=' . $v;
     }
 }
-$signStr .= 'key=' . 'YOUR_API_SECRET';
-$params['sign'] = strtoupper(md5($signStr));
+$canonical = implode('&', $canonicalParts);
+$seed = base64_decode('YOUR_ED25519_PRIVATE_KEY', true);
+$keypair = sodium_crypto_sign_seed_keypair($seed);
+$params['sign'] = base64_encode(sodium_crypto_sign_detached(
+    $canonical,
+    sodium_crypto_sign_secretkey($keypair)
+));
 
 // 输出表单并自动提交
 echo '<form id="payForm" action="https://your-domain/fastpay-server/api/pay/submit" method="POST">';
@@ -525,6 +531,8 @@ echo '<scr' + 'ipt>document.getElementById("payForm").submit();</scr' + 'ipt>';`
 
 // 页面跳转支付 - Rust 代码示例
 const pagePayRustCode = `use std::collections::BTreeMap;
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use ed25519_dalek::{Signer, SigningKey};
 
 fn main() {
     let timestamp = chrono::Utc::now().timestamp().to_string();
@@ -537,20 +545,26 @@ fn main() {
         ("payType", "wxpay".to_owned()),
         ("timestamp", timestamp),
     ]);
-    let sign_text = params.iter()
+    let canonical = params.iter()
         .map(|(key, value)| format!("{key}={value}"))
         .collect::<Vec<_>>()
-        .join("&") + "&key=YOUR_API_SECRET";
-    params.insert("sign", format!("{:X}", md5::compute(sign_text)));
+        .join("&");
+    let seed: [u8; 32] = STANDARD.decode("YOUR_ED25519_PRIVATE_KEY")
+        .expect("private key must be Base64")
+        .try_into()
+        .expect("private key must contain 32 bytes");
+    let signature = SigningKey::from_bytes(&seed).sign(canonical.as_bytes());
+    params.insert("sign", STANDARD.encode(signature.to_bytes()));
 
     // 将 params 作为表单字段 POST 到 /api/pay/submit。
 }`
 
 // 页面跳转支付 - Python 代码示例
 const pagePayPythonCode = `# Python 示例 - 生成签名并构建表单
-import hashlib
+import base64
 import time
 import html
+from nacl.signing import SigningKey
 
 params = {
     'merchantNo': 'YOUR_MERCHANT_NO',
@@ -563,12 +577,11 @@ params = {
     'timestamp': str(int(time.time()))
 }
 
-# 生成签名（参数按字母排序后拼接）
+# 生成 Ed25519 签名（pip install pynacl）
 sorted_params = sorted(params.items())
-sign_str = '&'.join([f'{k}={v}' for k, v in sorted_params])
-sign_str += '&key=YOUR_API_SECRET'
-sign = hashlib.md5(sign_str.encode()).hexdigest().upper()
-params['sign'] = sign
+canonical = '&'.join([f'{k}={v}' for k, v in sorted_params if v not in ('', None)])
+private_key = SigningKey(base64.b64decode('YOUR_ED25519_PRIVATE_KEY'))
+params['sign'] = base64.b64encode(private_key.sign(canonical.encode()).signature).decode()
 
 # 构建自动提交表单
 form_html = '<form id="payForm" action="https://your-domain/fastpay-server/api/pay/submit" method="POST">'
@@ -591,7 +604,7 @@ const apiPayParams = [
   { name: 'payType', required: true, type: 'String', desc: '支付类型：wxpay / alipay' },
   { name: 'extParam', required: false, type: 'String', desc: '扩展参数，回调时原样返回' },
   { name: 'timestamp', required: true, type: 'Long', desc: '时间戳（秒）' },
-  { name: 'sign', required: true, type: 'String', desc: '签名' }
+  { name: 'sign', required: true, type: 'String', desc: 'Ed25519 签名（标准 Base64）' }
 ]
 
 // API响应参数
@@ -609,7 +622,7 @@ const queryOrderParams = [
   { name: 'merchantNo', required: true, type: 'String', desc: '商户编号' },
   { name: 'outTradeNo', required: true, type: 'String', desc: '商户订单号' },
   { name: 'timestamp', required: true, type: 'Long', desc: '时间戳（秒）' },
-  { name: 'sign', required: true, type: 'String', desc: '签名' }
+  { name: 'sign', required: true, type: 'String', desc: 'Ed25519 签名（标准 Base64）' }
 ]
 
 // 回调通知参数
@@ -624,7 +637,8 @@ const callbackParams = [
   { name: 'payTime', type: 'String', desc: '支付时间' },
   { name: 'extParam', type: 'String', desc: '扩展参数（原样返回）' },
   { name: 'timestamp', type: 'Long', desc: '时间戳' },
-  { name: 'sign', type: 'String', desc: '签名' }
+  { name: 'signType', type: 'String', desc: '固定为 Ed25519' },
+  { name: 'sign', type: 'String', desc: '平台 Ed25519 签名；使用 /api/info 的 platformPublicKey 验证' }
 ]
 
 // WebSocket 消息类型
@@ -679,7 +693,7 @@ ws.onclose = () => {
 const errorCodes = [
   { code: '200', message: '成功', solution: '-' },
   { code: '400', message: '参数错误', solution: '检查请求参数是否完整、格式是否正确' },
-  { code: '401', message: '签名错误', solution: '检查签名算法、API Secret 是否正确' },
+  { code: '401', message: '签名错误', solution: '检查 Ed25519 私钥、公钥、参数原文和 Base64 编码' },
   { code: '403', message: '商户已禁用', solution: '联系管理员确认商户状态' },
   { code: '404', message: '订单不存在', solution: '检查订单号是否正确' },
   { code: '500', message: '服务器错误', solution: '稍后重试或联系技术支持' }

@@ -150,10 +150,10 @@
             </el-button>
           </div>
         </el-descriptions-item>
-        <el-descriptions-item label="API Secret" :span="2">
+        <el-descriptions-item label="Ed25519 公钥" :span="2">
           <div class="copy-text">
-            <span>{{ currentMerchant.apiSecret }}</span>
-            <el-button type="primary" link size="small" @click="copyText(currentMerchant.apiSecret)">
+            <span>{{ currentMerchant.apiPublicKey || '尚未配置' }}</span>
+            <el-button type="primary" link size="small" :disabled="!currentMerchant.apiPublicKey" @click="copyText(currentMerchant.apiPublicKey)">
               <el-icon><CopyDocument /></el-icon>
             </el-button>
           </div>
@@ -172,6 +172,15 @@
         <el-descriptions-item label="创建时间">{{ formatTime(currentMerchant.createTime) }}</el-descriptions-item>
         <el-descriptions-item label="最后登录">{{ formatTime(currentMerchant.lastLoginTime) || '-' }}</el-descriptions-item>
       </el-descriptions>
+    </el-dialog>
+
+    <el-dialog v-model="privateKeyVisible" title="Ed25519 私钥仅显示一次" width="640px" :close-on-click-modal="false" @closed="clearIssuedPrivateKey">
+      <el-alert type="warning" :closable="false" :title="`${issuedMerchantNo} 的私钥不会存入 FastPay，请安全交付给商户并立即备份。`" />
+      <div class="private-key-box">{{ issuedPrivateKey }}</div>
+      <template #footer>
+        <el-button type="primary" @click="copyText(issuedPrivateKey)">复制私钥</el-button>
+        <el-button @click="privateKeyVisible = false">我已保存</el-button>
+      </template>
     </el-dialog>
   </div>
 </template>
@@ -225,6 +234,20 @@ const formRules = {
 // 详情弹窗
 const detailVisible = ref(false)
 const currentMerchant = ref({})
+const privateKeyVisible = ref(false)
+const issuedPrivateKey = ref('')
+const issuedMerchantNo = ref('')
+
+const showIssuedPrivateKey = (merchant) => {
+  issuedPrivateKey.value = merchant?.apiPrivateKey || ''
+  issuedMerchantNo.value = merchant?.merchantNo || ''
+  privateKeyVisible.value = Boolean(issuedPrivateKey.value)
+}
+
+const clearIssuedPrivateKey = () => {
+  issuedPrivateKey.value = ''
+  issuedMerchantNo.value = ''
+}
 
 // 加载数据
 const loadData = async () => {
@@ -300,7 +323,8 @@ const handleFormSubmit = async () => {
         await updateMerchant(formData.id, formData)
         ElMessage.success('更新成功')
       } else {
-        await createMerchant(formData)
+        const res = await createMerchant(formData)
+        showIssuedPrivateKey(res.data)
         ElMessage.success('创建成功')
       }
       formVisible.value = false
@@ -334,8 +358,7 @@ const handleResetKey = (record) => {
   ).then(async () => {
     const res = await resetMerchantApiKey(record.id)
     ElMessage.success('重置成功')
-    currentMerchant.value = res.data
-    detailVisible.value = true
+    showIssuedPrivateKey(res.data)
   }).catch(() => {})
 }
 
@@ -377,5 +400,15 @@ onMounted(() => {
   align-items: center;
   gap: 8px;
   word-break: break-all;
+}
+
+.private-key-box {
+  margin-top: 16px;
+  padding: 16px;
+  border-radius: 10px;
+  background: #f5f5f7;
+  font-family: 'SFMono-Regular', Consolas, monospace;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 </style>

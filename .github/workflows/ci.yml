@@ -16,7 +16,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: fastpay-server-rust
+          workspaces: .
 
       - uses: actions/setup-node@v5
         with:
@@ -27,14 +27,13 @@ jobs:
             fastpay-merchant/package-lock.json
 
       - name: Verify Rust server
-        working-directory: fastpay-server-rust
         run: |
           cargo fmt --all -- --check
-          cargo test --all-targets --locked
-          cargo clippy --all-targets --all-features --locked -- -D warnings
+          cargo test --workspace --all-targets --locked
+          cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
       - name: Verify legacy data migration
-        working-directory: fastpay-server-rust
+        working-directory: crates/fastpay-server
         run: python -m unittest discover -s tools -p 'test_*.py'
 
       - name: Build admin

@@ -134,12 +134,13 @@ def migrate(dsn: str, output: Path, source_timezone: ZoneInfo) -> None:
     if output.exists():
         raise FileExistsError(f"refusing to overwrite existing database: {output}")
     output.parent.mkdir(parents=True, exist_ok=True)
-    migration = Path(__file__).parents[1] / "migrations" / "0001_init.sql"
+    migrations = sorted((Path(__file__).parents[1] / "migrations").glob("*.sql"))
     source = legacy_connection(dsn)
     target = sqlite3.connect(output)
     try:
         target.execute("PRAGMA foreign_keys = ON")
-        target.executescript(migration.read_text(encoding="utf-8"))
+        for migration in migrations:
+            target.executescript(migration.read_text(encoding="utf-8"))
         target.execute("BEGIN IMMEDIATE")
         for table in TABLES:
             source_count = copy_table(source, target, table, source_timezone)

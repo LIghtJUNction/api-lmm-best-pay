@@ -42,17 +42,17 @@
         </div>
       </el-col>
 
-      <!-- API 密钥 -->
+      <!-- Ed25519 API 密钥 -->
       <el-col :span="12">
         <div class="dev-card">
           <div class="card-header">
             <span class="card-title">
               <el-icon class="card-icon"><Key /></el-icon>
-              API 密钥
+              Ed25519 API 密钥
             </span>
             <el-button type="danger" link @click="handleResetKey">
               <el-icon><Refresh /></el-icon>
-              重置密钥
+              轮换密钥
             </el-button>
           </div>
           <div class="card-body">
@@ -69,15 +69,12 @@
             </div>
             <div class="key-item" style="margin-top: 16px;">
               <div class="key-label">
-                API Secret
-                <el-button type="primary" link size="small" @click="showSecret = !showSecret">
-                  {{ showSecret ? '隐藏' : '显示' }}
-                </el-button>
+                API 公钥
               </div>
               <div class="api-key-display">
-                <span class="key-text">{{ showSecret ? merchantInfo.apiSecret : '********************************' }}</span>
+                <span class="key-text">{{ merchantInfo.apiPublicKey || '尚未配置，请轮换密钥' }}</span>
                 <div class="key-actions">
-                  <el-button type="primary" link size="small" @click="copyText(merchantInfo.apiSecret)">
+                  <el-button type="primary" link size="small" :disabled="!merchantInfo.apiPublicKey" @click="copyText(merchantInfo.apiPublicKey)">
                     <el-icon><CopyDocument /></el-icon>
                   </el-button>
                 </div>
@@ -85,7 +82,7 @@
             </div>
             <el-alert type="warning" :closable="false" style="margin-top: 16px;">
               <template #title>
-                请妥善保管您的 API Secret，不要泄露给他人
+                私钥只在创建或轮换时显示一次，平台仅保存公钥，请立即备份私钥
               </template>
             </el-alert>
           </div>
@@ -149,15 +146,15 @@
           <div class="sign-step">
             <div class="step-num">3</div>
             <div class="step-content">
-              <h4>追加密钥</h4>
-              <p>在字符串末尾追加 &key=API_SECRET</p>
+              <h4>私钥签名</h4>
+              <p>使用 Ed25519 私钥对 UTF-8 原文签名</p>
             </div>
           </div>
           <div class="sign-step">
             <div class="step-num">4</div>
             <div class="step-content">
-              <h4>MD5 加密</h4>
-              <p>对最终字符串进行 MD5 加密并转大写</p>
+              <h4>Base64 编码</h4>
+              <p>将 64 字节签名编码为标准 Base64</p>
             </div>
           </div>
         </div>
@@ -174,25 +171,35 @@
 params = {
   merchantNo: "{{ merchantInfo.merchantNo || 'M12345678' }}",
   outTradeNo: "ORDER202512050001",
+  shopNo: "S12345678",
   amount: "10.00",
   subject: "测试商品",
   payType: "wxpay",
   timestamp: "1733400000"
 }
 
-// 1. 按参数名ASCII码排序并拼接（注意：驼峰命名时大写字母排在小写字母前面）
-str = "amount=10.00&merchantNo={{ merchantInfo.merchantNo || 'M12345678' }}&outTradeNo=ORDER202512050001&payType=wxpay&subject=测试商品&timestamp=1733400000"
+// 1. 忽略空值和 sign，按参数名排序后拼接
+canonical = "amount=10.00&merchantNo={{ merchantInfo.merchantNo || 'M12345678' }}&outTradeNo=ORDER202512050001&payType=wxpay&shopNo=S12345678&subject=测试商品&timestamp=1733400000"
 
-// 2. 追加密钥
-str = str + "&key=YOUR_API_SECRET"
+// 2. 私钥为轮换时仅显示一次的 Base64 32 字节 Ed25519 seed
+privateKey = Base64.decode("YOUR_ED25519_PRIVATE_KEY")
 
-// 3. MD5 加密并转大写
-sign = MD5(str).toUpperCase()
+// 3. 对 canonical 的 UTF-8 字节签名，再用标准 Base64 编码
+sign = Base64.encode(Ed25519.sign(UTF8(canonical), privateKey))
 
 // 最终请求时带上 sign 参数</pre>
         </div>
       </div>
     </div>
+
+    <el-dialog v-model="privateKeyVisible" title="请立即保存 Ed25519 私钥" width="640px" :close-on-click-modal="false" @closed="clearIssuedPrivateKey">
+      <el-alert type="warning" :closable="false" title="该私钥只显示一次；关闭后平台无法找回，请存入密码管理器或密钥管理系统。" />
+      <div class="private-key-box">{{ issuedPrivateKey }}</div>
+      <template #footer>
+        <el-button type="primary" @click="copyText(issuedPrivateKey)">复制私钥</el-button>
+        <el-button @click="privateKeyVisible = false">我已保存</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -205,8 +212,9 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { getMerchantInfo, updateCallbackConfig, resetApiKey } from '@/api'
 
 const merchantInfo = ref({})
-const showSecret = ref(false)
 const saving = ref(false)
+const privateKeyVisible = ref(false)
+const issuedPrivateKey = ref('')
 
 const configForm = reactive({
   notifyUrl: '',
@@ -243,6 +251,10 @@ const copyCode = () => {
   })
 }
 
+const clearIssuedPrivateKey = () => {
+  issuedPrivateKey.value = ''
+}
+
 const handleResetKey = () => {
   ElMessageBox.confirm(
     '重置后原密钥将立即失效，请确保您已做好准备',
@@ -250,9 +262,13 @@ const handleResetKey = () => {
     { type: 'warning' }
   ).then(async () => {
     const res = await resetApiKey()
-    merchantInfo.value = res.data
-    localStorage.setItem('merchant_info', JSON.stringify(res.data))
-    ElMessage.success('重置成功，请及时更新您的系统配置')
+    issuedPrivateKey.value = res.data?.apiPrivateKey || ''
+    const safeMerchantInfo = { ...(res.data || {}) }
+    delete safeMerchantInfo.apiPrivateKey
+    merchantInfo.value = safeMerchantInfo
+    localStorage.setItem('merchant_info', JSON.stringify(safeMerchantInfo))
+    privateKeyVisible.value = Boolean(issuedPrivateKey.value)
+    ElMessage.success('密钥已轮换，请立即保存新私钥')
   }).catch(() => {})
 }
 
@@ -361,5 +377,15 @@ onMounted(() => {
     line-height: 1.6;
     overflow-x: auto;
   }
+}
+
+.private-key-box {
+  margin-top: 16px;
+  padding: 16px;
+  border-radius: 10px;
+  background: #f5f5f7;
+  font-family: 'SFMono-Regular', Consolas, monospace;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 </style>

@@ -2,10 +2,13 @@
 
 use std::env;
 
-use crate::error::AppError;
+use crate::{
+    error::AppError,
+    sign::{generate_key_pair, public_key_from_private},
+};
 
 /// Runtime settings for the `FastPay` service.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Config {
     /// Socket address accepted by `TcpListener`.
     pub server_address: String,
@@ -25,6 +28,10 @@ pub struct Config {
     pub default_admin_password: String,
     /// Public listener callback URL shown to merchants.
     pub notify_callback_url: String,
+    /// Base64 Ed25519 private key used to sign platform-to-merchant callbacks.
+    pub platform_private_key: String,
+    /// Base64 Ed25519 public key published to merchants for callback verification.
+    pub platform_public_key: String,
 }
 
 impl Config {
@@ -70,6 +77,10 @@ impl Config {
             env::var("FASTPAY_ADMIN_USERNAME").unwrap_or_else(|_| "admin".into());
         config.default_admin_password = env::var("FASTPAY_ADMIN_PASSWORD").unwrap_or_default();
         config.notify_callback_url = env::var("FASTPAY_NOTIFY_CALLBACK_URL").unwrap_or_default();
+        config.platform_private_key = env::var("FASTPAY_PLATFORM_PRIVATE_KEY")
+            .map_err(|_| AppError::Configuration("FASTPAY_PLATFORM_PRIVATE_KEY 未配置".into()))?;
+        config.platform_public_key = public_key_from_private(&config.platform_private_key)
+            .map_err(|error| AppError::Configuration(error.to_string()))?;
         Ok(config)
     }
 
@@ -90,6 +101,7 @@ impl Config {
             ));
         }
 
+        let platform_keys = generate_key_pair();
         Ok(Self {
             server_address,
             database_url,
@@ -100,6 +112,8 @@ impl Config {
             default_admin_username: "admin".into(),
             default_admin_password: "test-password".into(),
             notify_callback_url: String::new(),
+            platform_private_key: platform_keys.private_key,
+            platform_public_key: platform_keys.public_key,
         })
     }
 }

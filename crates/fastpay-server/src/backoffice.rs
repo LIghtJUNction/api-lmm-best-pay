@@ -404,19 +404,26 @@ async fn reset_own_api_key(
     user: AuthUser,
 ) -> Result<Json<ApiResponse<resources::MerchantView>>, AppError> {
     let merchant_id = user.require_merchant()?;
-    resources::reset_api_key(&state, merchant_id).await?;
-    Ok(Json(ApiResponse::success(
-        resources::fetch_merchant(&state, merchant_id).await?,
-    )))
+    let private_key = resources::reset_api_key(&state, merchant_id).await?;
+    let merchant = resources::fetch_merchant(&state, merchant_id)
+        .await?
+        .with_private_key(private_key);
+    Ok(Json(ApiResponse::success(merchant)))
 }
 
 async fn notify_config(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<ApiResponse<serde_json::Value>>, AppError> {
-    user.require_merchant()?;
+    let merchant_id = user.require_merchant()?;
+    let listener_secret: String =
+        sqlx::query_scalar("SELECT api_secret FROM fp_merchant WHERE id = ? AND deleted = 0")
+            .bind(merchant_id)
+            .fetch_one(&state.pool)
+            .await?;
     Ok(Json(ApiResponse::success(serde_json::json!({
-        "callbackUrl": state.config.notify_callback_url
+        "callbackUrl": state.config.notify_callback_url,
+        "listenerSecret": listener_secret
     }))))
 }
 
