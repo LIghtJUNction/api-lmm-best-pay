@@ -72,7 +72,7 @@ fastpay:
   # 支付配置
   pay:
     # 订单超时时间（分钟）
-    order-timeout-minutes: 3
+    order-timeout-minutes: ${FASTPAY_PAY_ORDER_TIMEOUT_MINUTES:10}
     # 支付页面域名（商户前端地址）
     page-domain: ${FASTPAY_PAGE_DOMAIN}
   

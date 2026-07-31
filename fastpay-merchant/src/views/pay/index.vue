@@ -1,89 +1,123 @@
 <template>
   <div class="pay-page">
-    <!-- 加载中 -->
-    <div v-if="loading" class="loading-container">
-      <div class="loading-spinner"></div>
-      <p class="loading-text">加载中...</p>
-    </div>
-
-    <!-- 错误提示 -->
-    <div v-else-if="error" class="result-container error">
-      <div class="result-icon">❌</div>
-      <div class="result-title">{{ error }}</div>
-      <button class="btn btn-primary" @click="$router.back()">返回</button>
-    </div>
-
-    <!-- 订单已支付 -->
-    <div v-else-if="payData.status === 1" class="result-container success">
-      <div class="result-icon">✅</div>
-      <div class="result-title">支付成功</div>
-      <div class="result-info">
-        <p>订单号：{{ payData.orderNo }}</p>
-        <p>支付金额：<strong>¥{{ payData.amount }}</strong></p>
+    <div class="editorial-field" aria-hidden="true">
+      <div class="editorial-carrier">
+        <svg class="editorial-mark" viewBox="0 0 280 210" fill="none">
+          <path d="M41 146c28-10 51-27 66-49 13-19 16-42 4-59" />
+          <path d="M239 146c-28-10-51-27-66-49-13-19-16-42-4-59" />
+          <path d="M87 152c16 11 34 17 53 17s37-6 53-17" />
+          <path d="M140 50v82" />
+          <circle cx="140" cy="46" r="19" />
+          <circle cx="140" cy="135" r="10" fill="currentColor" />
+        </svg>
       </div>
-      <button class="btn btn-primary" @click="handleReturn">完成</button>
     </div>
 
-    <!-- 订单已过期或关闭 -->
-    <div v-else-if="payData.status === 2 || payData.status === 3" class="result-container warning">
-      <div class="result-icon">⚠️</div>
-      <div class="result-title">{{ payData.status === 2 ? '订单已过期' : '订单已关闭' }}</div>
-      <button class="btn btn-primary" @click="$router.back()">返回</button>
-    </div>
+    <main class="pay-shell" aria-live="polite">
+      <section v-if="loading" class="state-card loading-container" aria-busy="true">
+        <div class="loading-spinner" aria-hidden="true"></div>
+        <p class="loading-text">加载中...</p>
+      </section>
 
-    <!-- 待支付 -->
-    <div v-else class="pay-container">
-      <div class="pay-card">
-        <!-- 头部信息 -->
-        <div class="pay-header">
-          <div class="shop-name">{{ payData.shopName || '收款方' }}</div>
-          <div class="order-subject">{{ payData.subject }}</div>
+      <section v-else-if="error" class="state-card result-container error" role="alert">
+        <div class="state-symbol" aria-hidden="true">
+          <svg viewBox="0 0 48 48"><path d="M15 15l18 18M33 15 15 33" /></svg>
         </div>
+        <p class="eyebrow">支付未开始</p>
+        <h1 class="result-title">{{ error }}</h1>
+        <button class="btn btn-primary" type="button" @click="$router.back()">返回</button>
+      </section>
 
-        <!-- 金额 -->
-        <div class="pay-amount">
-          <span class="currency">¥</span>
-          <span class="amount">{{ payData.amount }}</span>
+      <section v-else-if="payData.status === 1" class="state-card result-container success">
+        <div class="state-symbol" aria-hidden="true">
+          <svg viewBox="0 0 48 48"><path d="m13 25 7 7 15-17" /></svg>
         </div>
+        <p class="eyebrow">收款已确认</p>
+        <h1 class="result-title">支付成功</h1>
+        <div class="result-info">
+          <p>订单号：{{ payData.orderNo }}</p>
+          <p>支付金额：<strong>¥{{ payData.amount }}</strong></p>
+        </div>
+        <button class="btn btn-primary" type="button" @click="handleReturn">完成</button>
+      </section>
 
-        <!-- 二维码 -->
-        <div class="qrcode-section">
-          <div class="qrcode-box" :class="payData.payType">
-            <img v-if="qrcodeImage" :src="qrcodeImage" class="qrcode-img" alt="收款码" />
-            <div v-else class="qrcode-loading">
-              <div class="loading-spinner small"></div>
+      <section
+        v-else-if="payData.status === 2 || payData.status === 3"
+        class="state-card result-container warning"
+        role="status"
+      >
+        <div class="state-symbol" aria-hidden="true">
+          <svg viewBox="0 0 48 48"><path d="M24 13v13M24 34h.01" /></svg>
+        </div>
+        <p class="eyebrow">本次支付已结束</p>
+        <h1 class="result-title">{{ payData.status === 2 ? '订单已过期' : '订单已关闭' }}</h1>
+        <button class="btn btn-primary" type="button" @click="$router.back()">返回</button>
+      </section>
+
+      <section v-else class="pay-container">
+        <header class="pay-header">
+          <div>
+            <p class="eyebrow">安全收款</p>
+            <h1 class="shop-name">{{ payData.shopName || '收款方' }}</h1>
+          </div>
+          <span class="status-chip"><i aria-hidden="true"></i>等待支付</span>
+        </header>
+
+        <div class="pay-card">
+          <div class="order-summary">
+            <p class="order-subject">{{ payData.subject }}</p>
+            <div class="pay-amount" aria-label="支付金额">
+              <span class="currency">¥</span>
+              <span class="amount">{{ payData.amount }}</span>
+            </div>
+            <div v-if="countdown > 0" class="countdown">
+              <span>剩余时间</span>
+              <strong>{{ formatCountdown }}</strong>
             </div>
           </div>
-          <div class="scan-hint">
-            <span class="pay-icon" :class="payData.payType">
-              {{ payData.payType === 'wxpay' ? '微信' : '支付宝' }}
-            </span>
-            扫码支付
+
+          <div class="qrcode-section">
+            <div class="qrcode-frame" :class="payData.payType">
+              <div class="qrcode-box">
+                <img v-if="qrcodeImage" :src="qrcodeImage" class="qrcode-img" alt="支付收款二维码" />
+                <div v-else class="qrcode-loading" aria-label="二维码生成中">
+                  <div class="loading-spinner small" aria-hidden="true"></div>
+                </div>
+              </div>
+            </div>
+            <p class="scan-hint">
+              使用 <strong>{{ payData.payType === 'wxpay' ? '微信' : '支付宝' }}</strong> 扫码支付
+            </p>
+          </div>
+
+          <div class="order-meta">
+            <span>商户订单号</span>
+            <strong>{{ payData.outTradeNo }}</strong>
           </div>
         </div>
 
-        <!-- 倒计时 -->
-        <div class="countdown" v-if="countdown > 0">
-          ⏱️ 请在 <strong>{{ formatCountdown }}</strong> 内完成支付
+        <div class="action-buttons">
+          <button class="btn btn-outline" type="button" @click="goBack">取消</button>
+          <button
+            class="btn btn-primary"
+            type="button"
+            :disabled="checking"
+            :aria-busy="checking"
+            @click="checkPayStatus"
+          >
+            我已支付
+          </button>
         </div>
 
-        <!-- 订单号 -->
-        <div class="order-no">订单号：{{ payData.outTradeNo }}</div>
-      </div>
-
-      <!-- 操作按钮 -->
-      <div class="action-buttons">
-        <button class="btn btn-outline" @click="goBack">取消</button>
-        <button class="btn btn-primary" @click="checkPayStatus">我已支付</button>
-      </div>
-
-      <!-- 提示 -->
-      <div class="pay-notice">
-        <p class="warning"><strong>• 支付金额必须与订单金额完全一致</strong></p>
-        <p><strong>• 请使用{{ payData.payType === 'wxpay' ? '微信' : '支付宝' }}扫描二维码完成支付</strong></p>
-        <p><strong>• 支付完成后系统会自动确认，请勿重复支付</strong></p>
-      </div>
-    </div>
+        <aside class="pay-notice" aria-label="支付提示">
+          <span class="notice-mark" aria-hidden="true">i</span>
+          <div>
+            <p class="warning">支付金额必须与订单金额完全一致</p>
+            <p>支付完成后系统会自动确认，请勿重复支付</p>
+          </div>
+        </aside>
+      </section>
+    </main>
   </div>
 </template>
 
@@ -96,6 +130,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import QRCode from 'qrcode'
 import { getPayPageData, getPayStatus } from '@/api'
+import { remainingSeconds } from '@/utils/expiry'
 
 const route = useRoute()
 const router = useRouter()
@@ -105,6 +140,7 @@ const error = ref('')
 const payData = ref({})
 const qrcodeImage = ref('')  // 生成的二维码图片
 const countdown = ref(0)
+const checking = ref(false)
 let countdownTimer = null
 let websocket = null
 
@@ -136,9 +172,7 @@ const loadPayData = async () => {
       
       // 计算倒计时
       if (payData.value.expireTime && payData.value.status === 0) {
-        const expireTime = new Date(payData.value.expireTime).getTime()
-        const now = Date.now()
-        countdown.value = Math.max(0, Math.floor((expireTime - now) / 1000))
+        countdown.value = remainingSeconds(payData.value.expireTime)
         startCountdown()
         
         // 启动 WebSocket 监听支付结果
@@ -192,7 +226,7 @@ const connectWebSocket = (merchantNo, outTradeNo) => {
         if (data.type === 'PAY_SUCCESS') {
           // 收到支付成功通知
           handlePaySuccess(data.payAmount)
-        } else if (data.type === 'pong') {
+        } else if (data.type === 'HEARTBEAT' || data.type === 'pong') {
           // 心跳响应，忽略
         }
       } catch (e) {
@@ -266,6 +300,8 @@ const redirectToReturnUrl = () => {
 
 // 手动检查支付状态
 const checkPayStatus = async () => {
+  if (checking.value) return
+  checking.value = true
   showToast({ message: '正在查询...', type: 'loading', duration: 0 })
   try {
     const res = await getPayStatus(payData.value.orderNo)
@@ -279,6 +315,8 @@ const checkPayStatus = async () => {
     }
   } catch (e) {
     showToast({ message: '查询失败', type: 'fail' })
+  } finally {
+    checking.value = false
   }
 }
 
@@ -324,295 +362,469 @@ onUnmounted(() => {
 </script>
 
 <style lang="less" scoped>
-/* 通用支付页面样式 - 简洁现代风格 */
+/* Anthropic editorial palette + Apple-inspired interaction layer */
 .pay-page {
-  min-height: 100vh;
-  background: #f7f8fa;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  -webkit-font-smoothing: antialiased;
+  --ink: #141413;
+  --ivory: #faf9f5;
+  --cactus: #bcd1ca;
+  --cactus-deep: #315f55;
+  --hairline: rgba(20, 20, 19, 0.14);
+  --material: rgba(250, 249, 245, 0.84);
+  position: relative;
+  display: grid;
+  min-height: 100svh;
+  overflow: hidden;
+  background: var(--cactus);
+  color: var(--ink);
+  isolation: isolate;
+  font-family: ui-rounded, -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", sans-serif;
 }
 
-/* 加载状态 */
-.loading-container {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-height: 100vh;
-  
-  .loading-text {
-    margin-top: 16px;
-    color: #999;
-    font-size: 14px;
-  }
+.editorial-field {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
 }
 
-.loading-spinner {
-  width: 40px;
-  height: 40px;
-  border: 3px solid #f0f0f0;
-  border-top-color: #1890ff;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-  
-  &.small {
-    width: 24px;
-    height: 24px;
-    border-width: 2px;
-  }
+.editorial-carrier {
+  position: absolute;
+  top: clamp(-5rem, -8vw, -2rem);
+  right: clamp(-7rem, -8vw, -2rem);
+  width: min(46rem, 72vw);
+  aspect-ratio: 1.08;
+  color: var(--ink);
+  background: var(--ivory);
+  border-radius: 43% 57% 61% 39% / 48% 38% 62% 52%;
+  transform: rotate(8deg);
+  opacity: 0.92;
 }
 
-@keyframes spin {
-  to { transform: rotate(360deg); }
+.editorial-mark {
+  position: absolute;
+  inset: 15% 12%;
+  width: 76%;
+  height: 70%;
+  transform: rotate(-8deg);
+  stroke: currentColor;
+  stroke-width: 10;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
-/* 结果页面 */
-.result-container {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-height: 100vh;
-  padding: 24px;
-  text-align: center;
-  
-  .result-icon {
-    font-size: 56px;
-    margin-bottom: 16px;
-  }
-  
-  .result-title {
-    font-size: 20px;
-    font-weight: 500;
-    color: #333;
-    margin-bottom: 12px;
-  }
-  
-  .result-info {
-    color: #666;
-    font-size: 14px;
-    margin-bottom: 24px;
-    
-    p {
-      margin: 6px 0;
-    }
-    
-    strong {
-      color: #333;
-      font-size: 18px;
-    }
-  }
+.pay-shell {
+  width: min(100% - 2rem, 31rem);
+  margin: auto;
+  padding: clamp(1.5rem, 6vh, 4rem) 0;
 }
 
-/* 通用按钮 */
-.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 12px 32px;
-  font-size: 15px;
-  font-weight: 500;
-  border-radius: 8px;
-  border: none;
-  cursor: pointer;
-  transition: all 0.2s;
-  
-  &:active {
-    transform: scale(0.98);
-  }
+.pay-container,
+.state-card {
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  background: var(--material);
+  box-shadow: 0 1.5rem 4rem rgba(20, 20, 19, 0.12), inset 0 1px rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(24px) saturate(130%);
+  -webkit-backdrop-filter: blur(24px) saturate(130%);
 }
 
-.btn-primary {
-  background: #1890ff;
-  color: #fff;
-  
-  &:hover {
-    background: #40a9ff;
-  }
-}
-
-.btn-outline {
-  background: #fff;
-  color: #666;
-  border: 1px solid #ddd;
-  
-  &:hover {
-    border-color: #1890ff;
-    color: #1890ff;
-  }
-}
-
-/* 支付容器 */
 .pay-container {
-  max-width: 420px;
-  margin: 0 auto;
-  padding: 20px 16px;
-}
-
-/* 支付卡片 */
-.pay-card {
-  background: #fff;
-  border-radius: 16px;
-  padding: 24px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
-  text-align: center;
+  max-width: none;
+  margin: 0;
+  padding: clamp(1.25rem, 4vw, 1.75rem);
+  border-radius: 2rem;
 }
 
 .pay-header {
-  margin-bottom: 16px;
-  
-  .shop-name {
-    font-size: 16px;
-    font-weight: 500;
-    color: #333;
-    margin-bottom: 4px;
-  }
-  
-  .order-subject {
-    font-size: 13px;
-    color: #999;
-  }
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 0 0 1.25rem;
+  text-align: left;
+}
+
+.eyebrow {
+  margin: 0 0 0.25rem;
+  color: rgba(20, 20, 19, 0.58);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  line-height: 1.35;
+  text-transform: uppercase;
+}
+
+.pay-header .shop-name {
+  margin: 0;
+  color: var(--ink);
+  font-size: clamp(1.35rem, 6vw, 1.75rem);
+  font-weight: 680;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+}
+
+.status-chip {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.42rem;
+  padding: 0.5rem 0.72rem;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.42);
+  font-size: 0.72rem;
+  font-weight: 650;
+}
+
+.status-chip i {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background: var(--cactus-deep);
+  box-shadow: 0 0 0 0.25rem rgba(49, 95, 85, 0.12);
+}
+
+.pay-card {
+  display: grid;
+  gap: 1.35rem;
+  padding: clamp(1.25rem, 4vw, 1.7rem);
+  border: 1px solid var(--hairline);
+  border-radius: 1.5rem;
+  background: rgba(250, 249, 245, 0.94);
+  box-shadow: none;
+  text-align: center;
+}
+
+.order-summary {
+  display: grid;
+  justify-items: center;
+}
+
+.order-subject {
+  max-width: 28ch;
+  margin: 0;
+  overflow: hidden;
+  color: rgba(20, 20, 19, 0.58);
+  font-size: 0.83rem;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .pay-amount {
-  margin: 20px 0;
-  
-  .currency {
-    font-size: 20px;
-    color: #333;
-    vertical-align: top;
-    margin-right: 2px;
-  }
-  
-  .amount {
-    font-size: 42px;
-    font-weight: 600;
-    color: #333;
-    letter-spacing: -1px;
-  }
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  margin: 0.55rem 0 0.8rem;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
-/* 二维码区域 */
+.pay-amount .currency {
+  margin: 0.42rem 0.2rem 0 0;
+  color: var(--ink);
+  font-size: 1.15rem;
+  font-weight: 650;
+}
+
+.pay-amount .amount {
+  color: var(--ink);
+  font-size: clamp(2.8rem, 13vw, 4rem);
+  font-weight: 720;
+  letter-spacing: -0.055em;
+  line-height: 0.95;
+}
+
+.countdown {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.48rem 0.7rem;
+  border-radius: 0.7rem;
+  background: rgba(188, 209, 202, 0.45);
+  color: rgba(20, 20, 19, 0.64);
+  font-size: 0.74rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.countdown strong {
+  color: var(--ink);
+  font-size: 0.82rem;
+  letter-spacing: 0.015em;
+}
+
 .qrcode-section {
-  margin: 24px 0;
+  margin: 0;
+}
+
+.qrcode-frame {
+  display: inline-grid;
+  padding: 0.55rem;
+  border: 2px solid var(--ink);
+  border-radius: 1.45rem 1.15rem 1.55rem 1.2rem;
+  transform: rotate(-0.6deg);
+  background: var(--cactus);
+}
+
+.qrcode-frame.alipay {
+  background: #cbcadb;
 }
 
 .qrcode-box {
-  display: inline-block;
-  padding: 12px;
+  display: grid;
+  padding: 0.7rem;
+  border: 0;
+  border-radius: 0.95rem;
+  transform: rotate(0.6deg);
   background: #fff;
-  border-radius: 12px;
-  border: 2px solid #eee;
-  
-  &.wxpay {
-    border-color: #07c160;
-  }
-  
-  &.alipay {
-    border-color: #1677ff;
-  }
-  
-  .qrcode-img {
-    width: 180px;
-    height: 180px;
-    display: block;
-  }
-  
-  .qrcode-loading {
-    width: 180px;
-    height: 180px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
+}
+
+.qrcode-box .qrcode-img,
+.qrcode-box .qrcode-loading {
+  width: clamp(9.75rem, 42vw, 11.5rem);
+  height: clamp(9.75rem, 42vw, 11.5rem);
 }
 
 .scan-hint {
-  margin-top: 16px;
-  font-size: 14px;
-  color: #666;
-  
-  .pay-icon {
-    display: inline-block;
-    padding: 2px 8px;
-    border-radius: 4px;
-    font-size: 12px;
-    font-weight: 500;
-    margin-right: 4px;
-    
-    &.wxpay {
-      background: #e8f8e8;
-      color: #07c160;
-    }
-    
-    &.alipay {
-      background: #e6f3ff;
-      color: #1677ff;
-    }
-  }
+  margin: 0.85rem 0 0;
+  color: rgba(20, 20, 19, 0.62);
+  font-size: 0.78rem;
 }
 
-/* 倒计时 */
-.countdown {
-  margin: 16px 0;
-  padding: 10px 16px;
-  background: #fffbe6;
-  border-radius: 8px;
-  font-size: 13px;
-  color: #ad6800;
-  
-  strong {
-    color: #d4380d;
-  }
+.scan-hint strong {
+  color: var(--ink);
+  font-weight: 680;
 }
 
-/* 订单号 */
-.order-no {
-  font-size: 12px;
-  color: #bbb;
-  margin-top: 16px;
-}
-
-/* 操作按钮 */
-.action-buttons {
+.order-meta {
   display: flex;
-  gap: 12px;
-  margin-top: 20px;
-  
-  .btn {
-    flex: 1;
-  }
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--hairline);
+  color: rgba(20, 20, 19, 0.52);
+  font-size: 0.7rem;
+  text-align: left;
 }
 
-/* 提示信息 */
+.order-meta strong {
+  max-width: 62%;
+  overflow: hidden;
+  color: rgba(20, 20, 19, 0.72);
+  font-weight: 560;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.action-buttons {
+  display: grid;
+  grid-template-columns: 0.72fr 1.28fr;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.btn {
+  min-height: 3.1rem;
+  padding: 0.78rem 1rem;
+  border: 1px solid transparent;
+  border-radius: 1rem;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 680;
+  touch-action: manipulation;
+  transition: transform 120ms ease-out, background-color 180ms ease, box-shadow 180ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.btn-primary,
+.btn-primary:hover {
+  background: var(--ink);
+  color: var(--ivory);
+  box-shadow: 0 0.65rem 1.25rem rgba(20, 20, 19, 0.16);
+}
+
+.btn-outline,
+.btn-outline:hover {
+  border-color: var(--hairline);
+  background: rgba(255, 255, 255, 0.46);
+  color: var(--ink);
+}
+
+.btn:active {
+  transform: scale(0.965);
+  transition-duration: 80ms;
+}
+
+.btn:focus-visible {
+  outline: 3px solid rgba(49, 95, 85, 0.42);
+  outline-offset: 3px;
+}
+
+.btn:disabled {
+  cursor: wait;
+  opacity: 0.58;
+}
+
 .pay-notice {
-  margin-top: 20px;
-  padding: 16px;
-  background: #fff;
-  border-radius: 12px;
-  
-  p {
-    font-size: 12px;
-    color: #999;
-    margin: 6px 0;
-    line-height: 1.6;
-    
-    &.warning {
-      color: #ee0a24;
-    }
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin-top: 1rem;
+  padding: 0.9rem 0.25rem 0;
+  background: transparent;
+}
+
+.notice-mark {
+  display: grid;
+  flex: 0 0 auto;
+  width: 1.25rem;
+  height: 1.25rem;
+  place-items: center;
+  border: 1.5px solid var(--ink);
+  border-radius: 50%;
+  font-family: ui-serif, Georgia, serif;
+  font-size: 0.72rem;
+  font-style: italic;
+  font-weight: 700;
+}
+
+.pay-notice p,
+.pay-notice p.warning {
+  margin: 0 0 0.2rem;
+  color: rgba(20, 20, 19, 0.58);
+  font-size: 0.7rem;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.pay-notice p.warning {
+  color: rgba(20, 20, 19, 0.82);
+  font-weight: 650;
+}
+
+.state-card,
+.loading-container,
+.result-container {
+  display: flex;
+  min-height: 28rem;
+  padding: 2rem;
+  border-radius: 2rem;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.state-symbol {
+  display: grid;
+  width: 4.5rem;
+  height: 4.5rem;
+  margin-bottom: 1.5rem;
+  place-items: center;
+  border-radius: 44% 56% 48% 52% / 55% 42% 58% 45%;
+  background: var(--cactus);
+}
+
+.state-symbol svg {
+  width: 2.5rem;
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.result-container .result-title {
+  max-width: 18ch;
+  margin: 0 0 1rem;
+  color: var(--ink);
+  font-size: clamp(1.55rem, 7vw, 2.1rem);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.12;
+}
+
+.result-container .result-info {
+  margin-bottom: 1.5rem;
+  color: rgba(20, 20, 19, 0.6);
+}
+
+.result-container .result-info strong {
+  color: var(--ink);
+}
+
+.loading-spinner {
+  border-color: rgba(20, 20, 19, 0.12);
+  border-top-color: var(--ink);
+}
+
+.loading-text {
+  color: rgba(20, 20, 19, 0.6);
+}
+
+@media (min-width: 720px) {
+  .pay-shell {
+    width: min(100% - 4rem, 48rem);
+  }
+
+  .pay-card {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    text-align: left;
+  }
+
+  .order-summary {
+    justify-items: start;
+  }
+
+  .pay-amount {
+    justify-content: flex-start;
+  }
+
+  .qrcode-section {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+  }
+
+  .order-meta {
+    grid-column: 1;
+  }
+
+  .editorial-carrier {
+    width: min(52rem, 54vw);
   }
 }
 
-/* 响应式适配 */
-@media (max-width: 375px) {
-  .pay-amount .amount {
-    font-size: 36px;
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
   }
-  
-  .qrcode-box .qrcode-img,
-  .qrcode-box .qrcode-loading {
-    width: 160px;
-    height: 160px;
+
+  .btn:active {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .pay-container,
+  .state-card {
+    background: var(--ivory);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .pay-container,
+  .state-card,
+  .pay-card,
+  .btn-outline {
+    border-color: var(--ink);
   }
 }
 </style>

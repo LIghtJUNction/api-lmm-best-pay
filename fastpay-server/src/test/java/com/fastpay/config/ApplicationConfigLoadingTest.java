@@ -19,6 +19,8 @@ class ApplicationConfigLoadingTest {
             assertThat(context.getEnvironment().getProperty("spring.application.name"))
                     .isEqualTo("fastpay-server");
             assertThat(context.getEnvironment().getProperty("server.port")).isEqualTo("7001");
+            assertThat(context.getEnvironment().getProperty("fastpay.pay.order-timeout-minutes"))
+                    .isEqualTo("10");
         });
     }
 }
