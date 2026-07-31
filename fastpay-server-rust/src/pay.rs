@@ -1,4 +1,4 @@
-//! Public payment routes retained from the Java service.
+//! Public payment routes retained from the legacy service.
 
 use std::collections::BTreeMap;
 

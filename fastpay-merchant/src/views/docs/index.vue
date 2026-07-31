@@ -124,9 +124,9 @@
                   <pre>{{ pagePayPhpCode }}</pre>
                 </div>
               </el-tab-pane>
-              <el-tab-pane label="Java">
+              <el-tab-pane label="Rust">
                 <div class="code-block">
-                  <pre>{{ pagePayJavaCode }}</pre>
+                  <pre>{{ pagePayRustCode }}</pre>
                 </div>
               </el-tab-pane>
               <el-tab-pane label="Python">
@@ -290,9 +290,9 @@
 
             <h4 style="margin-top: 24px;">后端代码示例</h4>
             <el-tabs type="border-card" class="code-tabs">
-              <el-tab-pane label="Java">
+              <el-tab-pane label="Rust">
                 <div class="code-block">
-                  <pre>{{ wsJavaCode }}</pre>
+                  <pre>{{ wsRustCode }}</pre>
                 </div>
               </el-tab-pane>
               <el-tab-pane label="Python">
@@ -365,9 +365,9 @@
                   <pre>{{ phpCode }}</pre>
                 </div>
               </el-tab-pane>
-              <el-tab-pane label="Java" name="java">
+              <el-tab-pane label="Rust" name="rust">
                 <div class="code-block">
-                  <pre>{{ javaCode }}</pre>
+                  <pre>{{ rustCode }}</pre>
                 </div>
               </el-tab-pane>
               <el-tab-pane label="Python" name="python">
@@ -566,85 +566,29 @@ window.addEventListener('beforeunload', () => {
   }
 });`
 
-// WebSocket Java 代码示例
-const wsJavaCode = `// Java WebSocket 客户端示例（使用 Java-WebSocket 库）
-import org.java_websocket.client.WebSocketClient;
-import org.java_websocket.handshake.ServerHandshake;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
+// WebSocket Rust 代码示例
+const wsRustCode = `use futures_util::{SinkExt, StreamExt};
+use tokio_tungstenite::{connect_async, tungstenite::Message};
 
-import java.net.URI;
-import java.util.Timer;
-import java.util.TimerTask;
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let url = "wss://your-domain/fastpay-server/ws/pay/YOUR_MERCHANT_NO/ORDER123456";
+    let (stream, _) = connect_async(url).await?;
+    let (mut writer, mut reader) = stream.split();
+    writer.send(Message::Text("ping".into())).await?;
 
-public class PayWebSocketClient extends WebSocketClient {
-    private Timer heartbeatTimer;
-    private String merchantNo;
-    private String outTradeNo;
-    
-    public PayWebSocketClient(String merchantNo, String outTradeNo) throws Exception {
-        super(new URI("wss://your-domain/fastpay-server/ws/pay/" + merchantNo + "/" + outTradeNo));
-        this.merchantNo = merchantNo;
-        this.outTradeNo = outTradeNo;
-    }
-    
-    @Override
-    public void onOpen(ServerHandshake handshake) {
-        System.out.println("WebSocket 连接成功");
-        // 启动心跳
-        heartbeatTimer = new Timer();
-        heartbeatTimer.scheduleAtFixedRate(new TimerTask() {
-            @Override
-            public void run() {
-                if (isOpen()) {
-                    send("ping");
-                }
-            }
-        }, 30000, 30000);
-    }
-    
-    @Override
-    public void onMessage(String message) {
-        if ("pong".equals(message)) {
-            System.out.println("收到心跳响应");
-            return;
+    while let Some(message) = reader.next().await {
+        let text = message?.into_text()?;
+        if text == "pong" {
+            continue;
         }
-        
-        try {
-            JsonObject json = JsonParser.parseString(message).getAsJsonObject();
-            String type = json.get("type").getAsString();
-            
-            if ("PAY_SUCCESS".equals(type)) {
-                JsonObject data = json.getAsJsonObject("data");
-                System.out.println("支付成功: " + data);
-                // 处理支付成功逻辑
-                close();
-            } else if ("PAY_TIMEOUT".equals(type)) {
-                System.out.println("订单超时");
-                close();
-            }
-        } catch (Exception e) {
-            System.err.println("消息解析失败: " + e.getMessage());
+        let event: serde_json::Value = serde_json::from_str(&text)?;
+        if event["type"] == "PAY_SUCCESS" {
+            println!("支付成功: {}", event["data"]);
+            break;
         }
     }
-    
-    @Override
-    public void onClose(int code, String reason, boolean remote) {
-        System.out.println("连接关闭: " + code + " - " + reason);
-        if (heartbeatTimer != null) {
-            heartbeatTimer.cancel();
-        }
-    }
-    
-    @Override
-    public void onError(Exception ex) {
-        System.err.println("WebSocket 错误: " + ex.getMessage());
-    }
-    
-    public static void main(String[] args) throws Exception {
-        PayWebSocketClient client = new PayWebSocketClient("YOUR_MERCHANT_NO", "ORDER123456");
-        client.connect();
-    }
+    Ok(())
 }`
 
 // WebSocket Python 代码示例
@@ -855,48 +799,26 @@ echo '</form>';
 // 自动提交表单
 echo '<scr' + 'ipt>document.getElementById("payForm").submit();</scr' + 'ipt>';`
 
-// 页面跳转支付 - Java 代码示例
-const pagePayJavaCode = `// Java 示例 - 生成签名并构建表单
-import java.util.*;
-import java.security.MessageDigest;
-import java.net.URLEncoder;
+// 页面跳转支付 - Rust 代码示例
+const pagePayRustCode = `use std::collections::BTreeMap;
 
-public class PagePayDemo {
-    public static String buildPayForm() {
-        TreeMap params = new TreeMap();
-        params.put("merchantNo", "YOUR_MERCHANT_NO");
-        params.put("outTradeNo", "ORDER" + System.currentTimeMillis());
-        params.put("amount", "10.00");
-        params.put("subject", "测试商品");
-        params.put("payType", "wxpay");
-        params.put("returnUrl", "https://your-site.com/pay/result");
-        params.put("timestamp", String.valueOf(System.currentTimeMillis() / 1000));
-        
-        // 生成签名
-        StringBuilder sb = new StringBuilder();
-        for (Object key : params.keySet()) {
-            sb.append(key).append("=").append(params.get(key)).append("&");
-        }
-        sb.append("key=").append("YOUR_API_SECRET");
-        String sign = md5(sb.toString()).toUpperCase();
-        params.put("sign", sign);
-        
-        // 构建自动提交表单
-        StringBuilder form = new StringBuilder();
-        form.append("<form id='payForm' action='https://your-domain/fastpay-server/api/pay/submit' method='POST'>");
-        for (Object key : params.keySet()) {
-            form.append("<input type='hidden' name='").append(key)
-                .append("' value='").append(params.get(key)).append("'>");
-        }
-        form.append("</form>");
-        // 添加自动提交脚本
-        form.append("<scr" + "ipt>document.getElementById('payForm').submit();</scr" + "ipt>");
-        return form.toString();
-    }
-    
-    private static String md5(String str) {
-        // MD5 签名实现...
-    }
+fn main() {
+    let timestamp = chrono::Utc::now().timestamp().to_string();
+    let mut params = BTreeMap::from([
+        ("merchantNo", "YOUR_MERCHANT_NO".to_owned()),
+        ("outTradeNo", format!("ORDER{timestamp}")),
+        ("amount", "10.00".to_owned()),
+        ("subject", "测试商品".to_owned()),
+        ("payType", "wxpay".to_owned()),
+        ("timestamp", timestamp),
+    ]);
+    let sign_text = params.iter()
+        .map(|(key, value)| format!("{key}={value}"))
+        .collect::<Vec<_>>()
+        .join("&") + "&key=YOUR_API_SECRET";
+    params.insert("sign", format!("{:X}", md5::compute(sign_text)));
+
+    // 将 params 作为表单字段 POST 到 /api/pay/submit。
 }`
 
 // 页面跳转支付 - Python 代码示例
@@ -989,47 +911,19 @@ curl_close($ch);
 
 print_r(json_decode($result, true));`
 
-const javaCode = `// Java 示例
-import java.util.*;
-import java.security.MessageDigest;
+const rustCode = `use std::collections::BTreeMap;
 
-public class PayDemo {
-    public static void main(String[] args) {
-        // 使用 TreeMap 自动按 key 排序
-        TreeMap params = new TreeMap();
-        params.put("merchantNo", "YOUR_MERCHANT_NO");
-        params.put("outTradeNo", "ORDER" + System.currentTimeMillis());
-        params.put("amount", "10.00");
-        params.put("subject", "测试商品");
-        params.put("payType", "wxpay");
-        params.put("timestamp", String.valueOf(System.currentTimeMillis() / 1000));
-        
-        // 生成签名
-        StringBuilder sb = new StringBuilder();
-        for (Object key : params.keySet()) {
-            sb.append(key).append("=").append(params.get(key)).append("&");
-        }
-        sb.append("key=").append("YOUR_API_SECRET");
-        String sign = md5(sb.toString()).toUpperCase();
-        params.put("sign", sign);
-        
-        // 发起 HTTP POST 请求到 /api/pay/create
-    }
-    
-    private static String md5(String str) {
-        try {
-            MessageDigest md = MessageDigest.getInstance("MD5");
-            byte[] bytes = md.digest(str.getBytes("UTF-8"));
-            StringBuilder result = new StringBuilder();
-            for (byte b : bytes) {
-                result.append(String.format("%02x", b));
-            }
-            return result.toString();
-        } catch (Exception e) {
-            return "";
-        }
-    }
-}`
+fn sign(params: &BTreeMap<&str, String>, secret: &str) -> String {
+    let canonical = params.iter()
+        .filter(|(_, value)| !value.is_empty())
+        .map(|(key, value)| format!("{key}={value}"))
+        .collect::<Vec<_>>()
+        .join("&");
+    format!("{:X}", md5::compute(format!("{canonical}&key={secret}")))
+}
+
+// 使用 reqwest 将带 sign 的 JSON POST 到 /api/pay/create。
+`
 
 const pythonCode = `import hashlib
 import time

@@ -1,7 +1,7 @@
 post_install() {
     printf '%s\n' \
-        'Configure /etc/api-lmm-best-pay/server.env and demo.env before starting services.' \
-        'Initialize MariaDB explicitly from /usr/share/api-lmm-best-pay/db/init.sql.' \
+        'Configure /etc/api-lmm-best-pay/server.env before starting fastpay-server.service.' \
+        'The SQLite schema is created and migrated automatically on startup.' \
         'Adapt /usr/share/doc/api-lmm-best-pay/nginx.conf.example to a site-owned nginx file.' \
         'See /usr/share/doc/api-lmm-best-pay/AUR.md for complete setup guidance.' \
         'Services are not enabled or started automatically.'

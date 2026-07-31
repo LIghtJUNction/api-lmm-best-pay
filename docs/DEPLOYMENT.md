@@ -1,96 +1,75 @@
 # Arch Linux 原生部署
 
-本方案使用 Java 17、MariaDB、systemd 和 nginx。后端与 Demo 只监听回环地址，
-nginx 在一个独立的 TLS 端口提供静态前端、API、WebSocket 和可选 Demo。
-模板位于 `deploy/archdmit/`，其中 `__...__` 必须替换为本机实际值。
+生产只需要 Rust 二进制、SQLite 文件、两套静态前端、systemd 和 nginx。推荐在性能
+较好的构建机完成构建再上传，避免单核服务器编译时耗尽 CPU。
 
-## 1. 安装与构建
+## 1. 构建与验证
 
 ```bash
-sudo pacman -S --needed jdk17-openjdk maven mariadb nginx nodejs npm
-mariadb-install-db --user=mysql --basedir=/usr --datadir=/var/lib/mysql
-sudo systemctl enable --now mariadb
+cd fastpay-server-rust
+cargo test --all-targets --locked
+cargo clippy --all-targets --all-features --locked -- -D warnings
+cargo build --release --locked
 
-(cd fastpay-server && mvn clean package)
-(cd fastpay-demo && mvn clean package)
-(cd fastpay-admin && npm ci && npm run build)
-(cd fastpay-merchant && npm ci && npm run build)
+(cd ../fastpay-admin && npm ci --no-audit --no-fund && npm run build)
+(cd ../fastpay-merchant && npm ci --no-audit --no-fund && npm test && npm run build)
 ```
 
-创建互不共享组的两个系统用户。将两个 JAR 安装到 `/opt/fastpay/lib/`，将管理端与
-商户端的 `dist/` 分别复制到 `/opt/fastpay/web/fastpay-admin/` 和
-`/opt/fastpay/web/fastpay-merchant/`：
+也可使用 `packaging/aur/` 创建 `0.1.0` Arch 包。包内不声明 JVM 或数据库守护进程。
+
+## 2. 用户、目录与配置
 
 ```bash
-sudo groupadd --system fastpay-server
-sudo useradd --system --gid fastpay-server --home-dir /opt/fastpay/server --shell /usr/bin/nologin fastpay-server
-sudo groupadd --system fastpay-demo
-sudo useradd --system --gid fastpay-demo --home-dir /opt/fastpay/demo --shell /usr/bin/nologin fastpay-demo
-sudo install -d -m 0750 -o fastpay-server -g fastpay-server /opt/fastpay/server/logs
-sudo install -d -m 0750 -o fastpay-demo -g fastpay-demo /opt/fastpay/demo/logs
-sudo install -d -m 0755 /opt/fastpay/lib /opt/fastpay/web/fastpay-admin /opt/fastpay/web/fastpay-merchant
+sudo systemd-sysusers packaging/aur/api-lmm-best-pay.sysusers
+sudo systemd-tmpfiles --create packaging/aur/api-lmm-best-pay.tmpfiles
+sudo install -d -m 0755 /etc/api-lmm-best-pay
+sudo install -m 0640 -o root -g fastpay-server \
+  deploy/archdmit/server.env.example /etc/api-lmm-best-pay/server.env
+sudoedit /etc/api-lmm-best-pay/server.env
 ```
 
-## 2. 数据库与环境
+必须设置随机 JWT 密钥、管理员初始密码、页面域名和回调地址。数据库 URL 使用：
 
-使用 `fastpay-server/src/main/resources/db/init.sql` 初始化库，再创建仅拥有该库权限的
-数据库用户。脚本使用 `CREATE TABLE IF NOT EXISTS`，可安全重复用于空库初始化，
-但不会迁移已有表结构；版本升级前仍需审查并执行专门迁移。不要让应用使用
-MariaDB root 账号。
-
-服务端与公共 Demo 使用不同身份和环境文件。分别复制模板、替换占位符，并确保每个
-服务只能读取自己的配置：
-
-```bash
-sudo install -d -m 0755 -o root -g root /etc/fastpay
-sudo install -m 0640 -o root -g fastpay-server deploy/archdmit/server.env.example /etc/fastpay/server.env
-sudo install -m 0640 -o root -g fastpay-demo deploy/archdmit/demo.env.example /etc/fastpay/demo.env
-sudoedit /etc/fastpay/server.env
-sudoedit /etc/fastpay/demo.env
+```text
+sqlite:///var/lib/api-lmm-best-pay/fastpay.db
 ```
 
-`demo.env` 不得包含数据库、JWT 或管理员变量；`server.env` 不得包含商户 API
-Secret。两个服务用户不属于对方的组，因此不能读取对方的 root-owned `0640`
-环境文件。
+已有管理员不会被环境中的初始账号覆盖。订单超时小于 10 分钟时服务拒绝启动。
 
-生产必需变量：
-
-- 服务端：`FASTPAY_DB_URL`、`FASTPAY_DB_USERNAME`、`FASTPAY_DB_PASSWORD`、
-  `FASTPAY_JWT_SECRET`、`FASTPAY_ADMIN_USERNAME`、`FASTPAY_ADMIN_PASSWORD`、
-  `FASTPAY_PAGE_DOMAIN`、`FASTPAY_CALLBACK_URL`
-- Demo：`FASTPAY_MERCHANT_NO`、`FASTPAY_SHOP_NO`、`FASTPAY_API_SECRET`、
-  `FASTPAY_GATEWAY_URL`、`FASTPAY_DEMO_NOTIFY_URL`、`FASTPAY_DEMO_RETURN_URL`
-
-JWT 密钥应为随机高熵值。首次创建管理员后，环境中的管理员密码仍需妥善保护；
-已有管理员不会被启动配置覆盖。两个应用都会在 `prod` profile 启动时拒绝空值、
-示例占位符、无效 URL 或过短的 JWT 密钥。
-
-## 3. systemd
-
-安装两个 unit 模板，确认 JAR 文件名与路径，然后启动：
+## 3. systemd 与 CPU 配额
 
 ```bash
+sudo install -m 0755 fastpay-server-rust/target/release/fastpay-server /usr/bin/
 sudo install -m 0644 deploy/archdmit/fastpay-server.service /etc/systemd/system/
-sudo install -m 0644 deploy/archdmit/fastpay-demo.service /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now fastpay-server fastpay-demo
-sudo systemctl status fastpay-server fastpay-demo
+sudo systemctl enable --now fastpay-server.service
+sudo systemctl show fastpay-server -p CPUQuotaPerSecUSec -p MemoryCurrent -p NRestarts
 ```
 
-服务端默认监听 `127.0.0.1:7001`，Demo 默认监听 `127.0.0.1:7002/demo`。用
-`ss -lntp` 验证它们没有绑定公网地址。
+模板包含 `CPUQuota=20%`，即最多使用一个逻辑 CPU 的 20%。这样 nginx 和同机 API
+中转仍有余量。不要在生产服务器无配额运行 Cargo、npm 或 AUR 构建。
 
-## 4. nginx 与 TLS
+## 4. nginx
 
-复制 `deploy/archdmit/nginx-fastpay.conf`，替换域名、专用 TLS 端口和证书路径，
-并先检查端口及 location 不与现有配置冲突：
+复制 `deploy/archdmit/nginx-fastpay.conf`，替换域名、TLS 端口和证书路径：
 
 ```bash
 sudo nginx -t
 sudo systemctl reload nginx
 ```
 
-最终入口包括 `https://YOUR_DOMAIN:YOUR_TLS_PORT/fastpay-admin/`、
-`/fastpay-merchant/` 与 `/demo/`。不要将 7001 或 7002 直接开放到公网。部署后
-验证登录角色隔离、Demo 导航/表单/轮询、WebSocket 升级、回调地址和证书，
-并检查 `journalctl -u fastpay-server -u fastpay-demo` 中没有敏感值。
+只公开 nginx TLS 端口，不开放 7001。验证管理端、商户端、支付页、API 和 WebSocket。
+
+## 5. 备份与升级
+
+升级前停止短暂写入或使用 SQLite backup API，保存数据库和环境文件：
+
+```bash
+sudo install -d -m 0700 /var/backups/api-lmm-best-pay
+sudo sqlite3 /var/lib/api-lmm-best-pay/fastpay.db \
+  ".backup '/var/backups/api-lmm-best-pay/fastpay.db'"
+sudo chmod 0600 /var/backups/api-lmm-best-pay/fastpay.db
+```
+
+替换二进制和静态文件后重启服务，再检查健康接口、日志和数据库完整性。首次从旧系统
+切换时保留旧数据库 dump；确认回滚窗口结束后即可卸载旧运行时和清理其包缓存。

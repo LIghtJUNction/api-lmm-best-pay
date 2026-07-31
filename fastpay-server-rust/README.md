@@ -1,8 +1,8 @@
 # FastPay Rust server
 
-This is the SQLite-backed replacement for `fastpay-server`. It runs beside the
-Java service during migration and retains both direct routes (`/api/...`) and
-the production context prefix (`/fastpay-server/api/...`).
+This is the production SQLite-backed FastPay service. It retains both direct
+routes (`/api/...`) and the production context prefix
+(`/fastpay-server/api/...`).
 
 ## Runtime
 
@@ -51,9 +51,8 @@ python tools/migrate_mysql_to_sqlite.py \
   --output ./data/fastpay-migrated.db
 ```
 
-Use `--source-timezone Asia/Shanghai` only if the legacy JVM stored local China
-time. The ArchDmit Java process currently runs in UTC, so its production export
-should use the default shown above.
+Use `--source-timezone Asia/Shanghai` only if the old service stored local China
+time. Use UTC when the exported timestamps were created in UTC.
 
 Before switching traffic, compare the six verified row counts, run the payment
-smoke test on a separate port, and retain the MariaDB snapshot for rollback.
+smoke test on a separate port, and retain the old database snapshot for rollback.

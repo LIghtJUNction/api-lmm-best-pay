@@ -29,7 +29,7 @@ mod tests {
     use super::{generate_sign, verify_sign};
 
     #[test]
-    fn generated_signature_should_match_java_contract() {
+    fn generated_signature_should_match_legacy_contract() {
         let params = BTreeMap::from([
             ("amount".into(), "0.01".into()),
             ("merchantNo".into(), "M10001".into()),

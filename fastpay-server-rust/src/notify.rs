@@ -114,6 +114,12 @@ async fn callback(
             .await;
         spawn_delivery(state.clone(), order.order_no.clone());
         tracing::info!(order_no = %order.order_no, "payment confirmed by listener callback");
+    } else {
+        tracing::warn!(
+            channel_id,
+            amount_cents = amount.cents(),
+            "listener callback matched no pending order"
+        );
     }
 
     Ok(Json(ApiResponse::success(())))

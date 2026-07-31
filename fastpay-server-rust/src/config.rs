@@ -15,6 +15,16 @@ pub struct Config {
     pub page_domain: String,
     /// Lifetime of a newly-created payment order.
     pub order_timeout_minutes: i64,
+    /// HMAC secret used to sign back-office JWTs.
+    pub jwt_secret: String,
+    /// Back-office JWT lifetime.
+    pub jwt_expire_hours: i64,
+    /// Username used only when the administrator table is empty.
+    pub default_admin_username: String,
+    /// Password used only when the administrator table is empty.
+    pub default_admin_password: String,
+    /// Public listener callback URL shown to merchants.
+    pub notify_callback_url: String,
 }
 
 impl Config {
@@ -33,13 +43,34 @@ impl Config {
 
         let page_domain =
             env::var("FASTPAY_PAGE_DOMAIN").unwrap_or_else(|_| "http://localhost:5174".into());
-        Self::new(
+        let mut config = Self::new(
             env::var("FASTPAY_SERVER_ADDRESS").unwrap_or_else(|_| "127.0.0.1:7002".into()),
             env::var("FASTPAY_DATABASE_URL")
                 .unwrap_or_else(|_| "sqlite://./data/fastpay.db".into()),
             &page_domain,
             timeout,
-        )
+        )?;
+        config.jwt_secret = env::var("FASTPAY_JWT_SECRET")
+            .map_err(|_| AppError::Configuration("FASTPAY_JWT_SECRET 未配置".into()))?;
+        if config.jwt_secret.len() < 32 {
+            return Err(AppError::Configuration(
+                "FASTPAY_JWT_SECRET 至少需要 32 字节".into(),
+            ));
+        }
+        config.jwt_expire_hours = env::var("FASTPAY_JWT_EXPIRE_HOURS")
+            .unwrap_or_else(|_| "24".into())
+            .parse::<i64>()
+            .map_err(|_| AppError::Configuration("FASTPAY_JWT_EXPIRE_HOURS 必须是整数".into()))?;
+        if config.jwt_expire_hours <= 0 {
+            return Err(AppError::Configuration(
+                "FASTPAY_JWT_EXPIRE_HOURS 必须大于 0".into(),
+            ));
+        }
+        config.default_admin_username =
+            env::var("FASTPAY_ADMIN_USERNAME").unwrap_or_else(|_| "admin".into());
+        config.default_admin_password = env::var("FASTPAY_ADMIN_PASSWORD").unwrap_or_default();
+        config.notify_callback_url = env::var("FASTPAY_NOTIFY_CALLBACK_URL").unwrap_or_default();
+        Ok(config)
     }
 
     /// Constructs validated configuration.
@@ -64,6 +95,11 @@ impl Config {
             database_url,
             page_domain: page_domain.trim_end_matches('/').to_owned(),
             order_timeout_minutes,
+            jwt_secret: "fastpay-integration-test-secret-32-bytes".into(),
+            jwt_expire_hours: 24,
+            default_admin_username: "admin".into(),
+            default_admin_password: "test-password".into(),
+            notify_callback_url: String::new(),
         })
     }
 }

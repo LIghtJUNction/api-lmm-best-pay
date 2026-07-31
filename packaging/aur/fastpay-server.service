@@ -1,18 +1,19 @@
 [Unit]
-Description=FAST Pay server
-After=network-online.target mariadb.service
+Description=FAST Pay Rust server
+After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
 User=fastpay-server
 Group=fastpay-server
-WorkingDirectory=/var/lib/api-lmm-best-pay/server
-Environment=HOME=/var/lib/api-lmm-best-pay/server
+WorkingDirectory=/var/lib/api-lmm-best-pay
+Environment=HOME=/var/lib/api-lmm-best-pay
 EnvironmentFile=/etc/api-lmm-best-pay/server.env
-ExecStart=/usr/lib/jvm/java-17-openjdk/bin/java -jar /usr/share/api-lmm-best-pay/fastpay-server.jar
+ExecStart=/usr/bin/fastpay-server
 Restart=on-failure
 RestartSec=5
+CPUQuota=20%
 UMask=0077
 NoNewPrivileges=true
 PrivateDevices=true
@@ -27,7 +28,7 @@ ProtectControlGroups=true
 RestrictRealtime=true
 RestrictSUIDSGID=true
 LockPersonality=true
-ReadWritePaths=/var/lib/api-lmm-best-pay/server
+ReadWritePaths=/var/lib/api-lmm-best-pay
 
 [Install]
 WantedBy=multi-user.target

@@ -6,21 +6,9 @@
         <div class="logo" @click="router.push('/')">
           <div class="logo-icon">
             <svg viewBox="0 0 40 40" width="32" height="32" xmlns="http://www.w3.org/2000/svg">
-              <defs>
-                <linearGradient id="logo-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" style="stop-color:#93c5fd"/>
-                  <stop offset="50%" style="stop-color:#60a5fa"/>
-                  <stop offset="100%" style="stop-color:#3b82f6"/>
-                </linearGradient>
-              </defs>
-              <rect x="2" y="2" width="36" height="36" rx="10" ry="10" fill="url(#logo-grad)"/>
-              <circle cx="20" cy="20" r="14" fill="none" stroke="rgba(255,255,255,0.2)" stroke-width="1"/>
-              <circle cx="20" cy="20" r="11" fill="none" stroke="rgba(255,255,255,0.15)" stroke-width="0.5"/>
-              <circle cx="8" cy="8" r="1.5" fill="rgba(255,255,255,0.4)"/>
-              <circle cx="32" cy="8" r="1.5" fill="rgba(255,255,255,0.4)"/>
-              <circle cx="8" cy="32" r="1.5" fill="rgba(255,255,255,0.4)"/>
-              <circle cx="32" cy="32" r="1.5" fill="rgba(255,255,255,0.4)"/>
-              <text x="20" y="26" text-anchor="middle" font-family="STKaiti, KaiTi, SimSun, serif" font-size="20" font-weight="bold" fill="white">易</text>
+              <path d="M7 3.5C17 1.5 30 2 35 7c3.5 7 3 20-1 28-8 3-22 3-29-1C2 25 2 12 7 3.5Z" fill="#D97757" stroke="#141413" stroke-width="2.4" stroke-linejoin="round"/>
+              <path d="M11 12c5-2 13-2 18 0M10 19c6 1 14 1 20-1M13 27c4 2 10 2 15-1" fill="none" stroke="#FAF9F5" stroke-width="2" stroke-linecap="round"/>
+              <text x="20" y="27" text-anchor="middle" font-family="STKaiti, KaiTi, SimSun, serif" font-size="19" font-weight="bold" fill="#FAF9F5">易</text>
             </svg>
           </div>
           <span class="logo-text">FAST 易支付</span>
@@ -86,7 +74,7 @@
 <script setup>
 /**
  * Fast 易支付 - 商户平台布局组件
- * 参考微信/支付宝开发者平台设计
+ * Anthropic editorial visual system with a restrained navigation shell.
  */
 import { ref, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'

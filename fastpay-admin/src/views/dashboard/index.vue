@@ -3,8 +3,17 @@
     <!-- 欢迎区域 -->
     <div class="welcome-section">
       <div class="welcome-content">
+        <span class="welcome-kicker">TODAY AT FASTPAY</span>
         <h1>欢迎回来，管理员</h1>
         <p>Fast 易支付管理后台 · {{ currentDate }}</p>
+      </div>
+      <div class="welcome-art" aria-hidden="true">
+        <span class="carrier"></span>
+        <span class="orbit orbit-one"></span>
+        <span class="orbit orbit-two"></span>
+        <span class="art-dot dot-one"></span>
+        <span class="art-dot dot-two"></span>
+        <span class="art-dot dot-three"></span>
       </div>
       <div class="welcome-actions">
         <el-button type="primary" :loading="loading" @click="loadData">
@@ -427,25 +436,121 @@ onUnmounted(() => {
 
 /* 欢迎区域 */
 .welcome-section {
+  position: relative;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 24px;
-  background: linear-gradient(135deg, #1677ff 0%, #69b1ff 100%);
-  border-radius: 8px;
+  min-height: 168px;
+  padding: 30px 32px;
+  background: #d97757;
+  border: 2px solid #141413;
+  border-radius: 26px 18px 30px 16px;
   margin-bottom: 24px;
-  color: #fff;
+  color: #141413;
+  overflow: hidden;
+
+  .welcome-content,
+  .welcome-actions {
+    position: relative;
+    z-index: 2;
+  }
+
+  .welcome-content {
+    padding: 18px 28px 20px 20px;
+  }
+
+  .welcome-content::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: #faf9f5;
+    border: 2px solid #141413;
+    border-radius: 47% 53% 45% 55% / 58% 42% 58% 42%;
+    transform: rotate(-1deg);
+  }
+
+  .welcome-kicker {
+    display: block;
+    margin-bottom: 6px;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+  }
 
   h1 {
-    font-size: 24px;
-    font-weight: 600;
+    font-size: 28px;
+    font-weight: 750;
+    letter-spacing: -0.03em;
     margin-bottom: 4px;
   }
 
   p {
-    opacity: 0.85;
     font-size: 14px;
   }
+
+  :deep(.el-button--primary) {
+    --el-button-bg-color: #141413;
+    --el-button-border-color: #141413;
+    --el-button-hover-bg-color: #faf9f5;
+    --el-button-hover-border-color: #141413;
+    --el-button-hover-text-color: #141413;
+    border-width: 2px;
+    border-radius: 52% 48% 46% 54% / 45% 52% 48% 55%;
+    font-weight: 700;
+  }
+}
+
+.welcome-art {
+  position: absolute;
+  inset: 0 120px 0 auto;
+  width: 300px;
+  pointer-events: none;
+
+  .carrier {
+    position: absolute;
+    width: 132px;
+    height: 108px;
+    left: 80px;
+    top: 28px;
+    background: #faf9f5;
+    border: 3px solid #141413;
+    border-radius: 46% 54% 59% 41% / 55% 42% 58% 45%;
+    transform: rotate(7deg);
+  }
+
+  .orbit {
+    position: absolute;
+    border: 4px solid #141413;
+    border-radius: 50%;
+    transform: rotate(-14deg);
+  }
+
+  .orbit-one {
+    width: 172px;
+    height: 62px;
+    left: 58px;
+    top: 54px;
+  }
+
+  .orbit-two {
+    width: 60px;
+    height: 140px;
+    left: 116px;
+    top: 14px;
+  }
+
+  .art-dot {
+    position: absolute;
+    width: 13px;
+    height: 13px;
+    background: #141413;
+    border-radius: 50%;
+  }
+
+  .dot-one { left: 69px; top: 62px; }
+  .dot-two { left: 207px; top: 98px; }
+  .dot-three { left: 137px; top: 18px; }
 }
 
 /* 区块标题 */
@@ -476,8 +581,9 @@ onUnmounted(() => {
 .stat-card {
   position: relative;
   padding: 20px;
-  border-radius: 12px;
-  color: #fff;
+  border: 1.5px solid #141413;
+  border-radius: 18px 13px 20px 14px;
+  color: #141413;
   overflow: hidden;
   min-height: 120px;
 
@@ -516,19 +622,19 @@ onUnmounted(() => {
 }
 
 .gradient-blue {
-  background: linear-gradient(135deg, #1677ff 0%, #4096ff 100%);
+  background: #6a9bcc;
 }
 
 .gradient-green {
-  background: linear-gradient(135deg, #52c41a 0%, #73d13d 100%);
+  background: #bcd1ca;
 }
 
 .gradient-orange {
-  background: linear-gradient(135deg, #fa8c16 0%, #ffa940 100%);
+  background: #e3dacc;
 }
 
 .gradient-purple {
-  background: linear-gradient(135deg, #722ed1 0%, #9254de 100%);
+  background: #cbcadb;
 }
 
 .stat-card.clickable {
@@ -537,7 +643,7 @@ onUnmounted(() => {
 
   &:hover {
     transform: translateY(-4px);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+    box-shadow: 5px 5px 0 #141413;
   }
 }
 
@@ -547,9 +653,9 @@ onUnmounted(() => {
   align-items: center;
   gap: 16px;
   padding: 20px;
-  background: #fff;
-  border-radius: 8px;
-  border: 1px solid #f0f0f0;
+  background: #faf9f5;
+  border-radius: 16px 12px 18px 13px;
+  border: 1.5px solid #141413;
 
   .stat-icon-small {
     width: 48px;
@@ -627,8 +733,9 @@ onUnmounted(() => {
   justify-content: space-between;
   align-items: center;
   padding: 12px;
-  background: #f8f9fa;
-  border-radius: 8px;
+  background: #e3dacc;
+  border: 1.5px solid #141413;
+  border-radius: 14px 10px 15px 11px;
 }
 
 .pay-type-info {
@@ -715,20 +822,20 @@ onUnmounted(() => {
 }
 
 .recent-stat-card {
-  background: #fff;
-  border-radius: 12px;
+  background: #faf9f5;
+  border-radius: 16px 12px 18px 13px;
   padding: 16px;
-  border: 1px solid #f0f0f0;
+  border: 1.5px solid #141413;
   transition: all 0.3s;
 
   &:hover {
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+    box-shadow: 4px 4px 0 #141413;
     transform: translateY(-2px);
   }
 
   &.today {
-    background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%);
-    border-color: #93c5fd;
+    background: #bcd1ca;
+    border-color: #141413;
   }
 }
 
@@ -844,6 +951,10 @@ onUnmounted(() => {
 }
 
 @media (max-width: 1000px) {
+  .welcome-art {
+    display: none;
+  }
+
   .recent-stats-grid {
     grid-template-columns: repeat(2, 1fr);
   }
