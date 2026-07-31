@@ -1,0 +1,35 @@
+# Maintainer: LIghtJUNction <lightjunction.me@gmail.com>
+pkgname=api-lmm-best-pay-bin
+_pkgname=api-lmm-best-pay
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Prebuilt Rust and SQLite personal payment platform with Vue frontends'
+arch=('x86_64')
+url='https://github.com/LIghtJUNction/api-lmm-best-pay'
+license=('MIT')
+depends=('gcc-libs' 'glibc' 'nginx' 'systemd')
+optdepends=(
+    'python: legacy MySQL-to-SQLite migration tool'
+    'python-pymysql: connect the legacy migration tool to MySQL'
+)
+provides=("${_pkgname}=${pkgver}")
+conflicts=("${_pkgname}")
+backup=('etc/api-lmm-best-pay/server.env')
+install='api-lmm-best-pay-bin.install'
+
+_archive="${_pkgname}-${pkgver}-${CARCH}.tar.zst"
+source_x86_64=(
+    "${_archive}::${url}/releases/download/v${pkgver}/${_archive}"
+    "${_archive}.sha256::${url}/releases/download/v${pkgver}/${_archive}.sha256"
+)
+sha256sums_x86_64=('SKIP' 'SKIP')
+
+prepare() {
+    cd "${srcdir}"
+    sha256sum --check "${_archive}.sha256"
+}
+
+package() {
+    cp -a --no-preserve=ownership \
+        "${srcdir}/${_pkgname}-${pkgver}-${CARCH}/." "${pkgdir}/"
+}

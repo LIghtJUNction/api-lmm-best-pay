@@ -14,7 +14,10 @@ cargo build --release --locked --package fastpay-server
 (cd fastpay-merchant && npm ci --no-audit --no-fund && npm test && npm run build)
 ```
 
-也可使用 `packaging/aur/` 创建 `0.1.0` Arch 包。包内不声明 JVM 或数据库守护进程。
+`packaging/aur/` 会从源码构建。资源紧张的生产服务器应使用
+`packaging/aur-bin/`：它下载 GitHub Release 中已经构建好的 Rust 二进制和两套 Vue
+静态文件，`makepkg` 只进行校验和打包，不运行 Cargo、Node.js 或 npm。两个包都不依赖
+JVM 或数据库守护进程，并互相冲突，不能同时安装。
 
 ## 2. 用户、目录与配置
 

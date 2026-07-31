@@ -48,11 +48,10 @@
           <div class="card-header">
             <span class="card-title">
               <el-icon class="card-icon"><Key /></el-icon>
-              Ed25519 API 密钥
+              Ed25519 签名公钥
             </span>
-            <el-button type="danger" link @click="handleResetKey">
-              <el-icon><Refresh /></el-icon>
-              轮换密钥
+            <el-button type="primary" link :loading="savingPublicKey" @click="handleSavePublicKey">
+              保存公钥
             </el-button>
           </div>
           <div class="card-body">
@@ -68,21 +67,25 @@
               </div>
             </div>
             <div class="key-item" style="margin-top: 16px;">
-              <div class="key-label">
-                API 公钥
-              </div>
+              <div class="key-label">商户公钥（标准 Base64，原始 32 字节）</div>
               <div class="api-key-display">
-                <span class="key-text">{{ merchantInfo.apiPublicKey || '尚未配置，请轮换密钥' }}</span>
+                <el-input
+                  v-model="publicKey"
+                  class="public-key-input"
+                  type="textarea"
+                  :autosize="{ minRows: 2, maxRows: 4 }"
+                  placeholder="在本地生成密钥对后，仅粘贴 Ed25519 公钥"
+                />
                 <div class="key-actions">
-                  <el-button type="primary" link size="small" :disabled="!merchantInfo.apiPublicKey" @click="copyText(merchantInfo.apiPublicKey)">
+                  <el-button type="primary" link size="small" :disabled="!publicKey" @click="copyText(publicKey)">
                     <el-icon><CopyDocument /></el-icon>
                   </el-button>
                 </div>
               </div>
             </div>
-            <el-alert type="warning" :closable="false" style="margin-top: 16px;">
+            <el-alert type="success" :closable="false" style="margin-top: 16px;">
               <template #title>
-                私钥只在创建或轮换时显示一次，平台仅保存公钥，请立即备份私钥
+                私钥始终留在您的设备或密钥管理系统中，FastPay 只接收并保存公钥
               </template>
             </el-alert>
           </div>
@@ -181,7 +184,7 @@ params = {
 // 1. 忽略空值和 sign，按参数名排序后拼接
 canonical = "amount=10.00&merchantNo={{ merchantInfo.merchantNo || 'M12345678' }}&outTradeNo=ORDER202512050001&payType=wxpay&shopNo=S12345678&subject=测试商品&timestamp=1733400000"
 
-// 2. 私钥为轮换时仅显示一次的 Base64 32 字节 Ed25519 seed
+// 2. 私钥由您在本地生成并保管，绝不上传到 FastPay
 privateKey = Base64.decode("YOUR_ED25519_PRIVATE_KEY")
 
 // 3. 对 canonical 的 UTF-8 字节签名，再用标准 Base64 编码
@@ -192,14 +195,6 @@ sign = Base64.encode(Ed25519.sign(UTF8(canonical), privateKey))
       </div>
     </div>
 
-    <el-dialog v-model="privateKeyVisible" title="请立即保存 Ed25519 私钥" width="640px" :close-on-click-modal="false" @closed="clearIssuedPrivateKey">
-      <el-alert type="warning" :closable="false" title="该私钥只显示一次；关闭后平台无法找回，请存入密码管理器或密钥管理系统。" />
-      <div class="private-key-box">{{ issuedPrivateKey }}</div>
-      <template #footer>
-        <el-button type="primary" @click="copyText(issuedPrivateKey)">复制私钥</el-button>
-        <el-button @click="privateKeyVisible = false">我已保存</el-button>
-      </template>
-    </el-dialog>
   </div>
 </template>
 
@@ -208,13 +203,13 @@ sign = Base64.encode(Ed25519.sign(UTF8(canonical), privateKey))
  * Fast 易支付 - 开发配置
  */
 import { ref, reactive, onMounted } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
-import { getMerchantInfo, updateCallbackConfig, resetApiKey } from '@/api'
+import { ElMessage } from 'element-plus'
+import { getMerchantInfo, updateCallbackConfig, updatePublicKey } from '@/api'
 
 const merchantInfo = ref({})
 const saving = ref(false)
-const privateKeyVisible = ref(false)
-const issuedPrivateKey = ref('')
+const savingPublicKey = ref(false)
+const publicKey = ref('')
 
 const configForm = reactive({
   notifyUrl: '',
@@ -225,6 +220,7 @@ const loadMerchantInfo = async () => {
   try {
     const res = await getMerchantInfo()
     merchantInfo.value = res.data || {}
+    publicKey.value = merchantInfo.value.apiPublicKey || ''
     configForm.notifyUrl = merchantInfo.value.notifyUrl || ''
     configForm.returnUrl = merchantInfo.value.returnUrl || ''
     localStorage.setItem('merchant_info', JSON.stringify(res.data))
@@ -251,25 +247,24 @@ const copyCode = () => {
   })
 }
 
-const clearIssuedPrivateKey = () => {
-  issuedPrivateKey.value = ''
-}
+const handleSavePublicKey = async () => {
+  const value = publicKey.value.trim()
+  if (!value) {
+    ElMessage.warning('请输入 Ed25519 公钥')
+    return
+  }
 
-const handleResetKey = () => {
-  ElMessageBox.confirm(
-    '重置后原密钥将立即失效，请确保您已做好准备',
-    '确定要重置 API 密钥吗？',
-    { type: 'warning' }
-  ).then(async () => {
-    const res = await resetApiKey()
-    issuedPrivateKey.value = res.data?.apiPrivateKey || ''
-    const safeMerchantInfo = { ...(res.data || {}) }
-    delete safeMerchantInfo.apiPrivateKey
-    merchantInfo.value = safeMerchantInfo
-    localStorage.setItem('merchant_info', JSON.stringify(safeMerchantInfo))
-    privateKeyVisible.value = Boolean(issuedPrivateKey.value)
-    ElMessage.success('密钥已轮换，请立即保存新私钥')
-  }).catch(() => {})
+  savingPublicKey.value = true
+  try {
+    const res = await updatePublicKey({ publicKey: value })
+    merchantInfo.value = res.data || {}
+    publicKey.value = merchantInfo.value.apiPublicKey || ''
+    localStorage.setItem('merchant_info', JSON.stringify(merchantInfo.value))
+    ElMessage.success('公钥已保存')
+  } catch (error) {
+    console.error('保存公钥失败:', error)
+  }
+  savingPublicKey.value = false
 }
 
 const handleSaveConfig = async () => {
@@ -308,6 +303,10 @@ onMounted(() => {
   margin-top: 4px;
   font-size: 12px;
   color: #909399;
+}
+
+.public-key-input {
+  flex: 1;
 }
 
 .sign-steps {
@@ -379,13 +378,4 @@ onMounted(() => {
   }
 }
 
-.private-key-box {
-  margin-top: 16px;
-  padding: 16px;
-  border-radius: 10px;
-  background: #f5f5f7;
-  font-family: 'SFMono-Regular', Consolas, monospace;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-}
 </style>

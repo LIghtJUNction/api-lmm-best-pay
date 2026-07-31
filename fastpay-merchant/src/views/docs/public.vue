@@ -436,7 +436,7 @@ amount, merchantNo, outTradeNo, payType, shopNo, subject, timestamp
 // 步骤2：拼接字符串
 amount=10.00&merchantNo=M12345678&outTradeNo=ORDER202512050001&payType=wxpay&shopNo=S12345678&subject=测试商品&timestamp=1733400000
 
-// 步骤3：使用 Base64 解码后的 32 字节 Ed25519 私钥签名上述 UTF-8 原文
+// 步骤3：使用本地保管的 Base64 32 字节 Ed25519 私钥签名上述 UTF-8 原文
 signature = Ed25519.sign(UTF8(canonical), Base64.decode(PRIVATE_KEY))
 
 // 步骤4：标准 Base64 编码

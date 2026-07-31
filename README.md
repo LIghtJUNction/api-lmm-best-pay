@@ -33,7 +33,8 @@ api-lmm-best-pay/
 ├── fastpay-admin/         # 管理后台
 ├── fastpay-merchant/      # 商户后台和支付页
 ├── deploy/archdmit/       # Rust-only systemd/nginx 模板
-├── packaging/aur/         # Rust-only Arch 包
+├── packaging/aur/         # 从源码构建的 Arch 包
+├── packaging/aur-bin/     # 下载预构建后端和前端的 -bin Arch 包
 └── docs/                  # 部署、架构和使用文档
 ```
 
@@ -82,6 +83,10 @@ npm test
 npm run build
 ```
 
+版本 tag 会在 GitHub runner 上生成包含 Rust 服务和两套前端静态文件的
+`api-lmm-best-pay-<版本>-x86_64.tar.zst`。资源紧张的服务器可使用
+`packaging/aur-bin/`，安装过程中不会运行 Cargo、Node.js 或 npm。
+
 ## API
 
 公网基础地址通常为 `https://your-domain/fastpay-server`。
@@ -93,11 +98,12 @@ npm run build
 | `GET` | `/api/pay/query` | 查询订单 |
 | `GET` | `/api/pay/status/{orderNo}` | 支付页轮询状态 |
 | `POST` | `/api/notify/callback` | 监听端收款通知 |
+| `PUT` | `/api/merchant/public-key` | 登录商户登记自己的 Ed25519 公钥 |
 | `GET` | `/ws/pay/{merchantNo}/{outTradeNo}` | WebSocket 推送 |
 
 签名规则：移除 `sign`，忽略空值，按参数名排序成 `key=value`，用 `&` 连接；商户
 使用 Ed25519 私钥签名该 UTF-8 原文，并把 64 字节签名编码成标准 Base64。平台只
-保存商户公钥，私钥仅在创建或轮换时返回一次。具体字段见
+保存商户在开发配置中登记的公钥；私钥由商户在本地生成和保管，永远不上传平台。具体字段见
 [使用指南](docs/USER_GUIDE.md)。
 
 ## 手机监听回调（SmsForwarder）

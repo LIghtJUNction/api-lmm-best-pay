@@ -4,6 +4,10 @@ The package builds one Rust/Axum backend and the two Vue frontends from the
 signed `v0.1.0` source tag. Runtime state is stored in SQLite; no JVM or
 database daemon is installed.
 
+For low-resource servers, use `api-lmm-best-pay-bin` from `packaging/aur-bin/`.
+It installs the GitHub Release binary and precompiled frontend assets without
+running Cargo or npm locally.
+
 ## Build
 
 ```bash

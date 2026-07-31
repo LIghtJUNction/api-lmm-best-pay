@@ -10,12 +10,12 @@ use thiserror::Error;
 /// Name exposed to API clients and documentation.
 pub const SIGNATURE_ALGORITHM: &str = "Ed25519";
 
-/// A newly generated merchant signing key pair encoded as standard Base64.
+/// A newly generated Ed25519 signing key pair encoded as standard Base64.
 #[derive(Clone, PartialEq, Eq)]
-pub struct MerchantKeyPair {
-    /// Public key persisted by `FastPay` and used for verification.
+pub struct Ed25519KeyPair {
+    /// Public key used for verification.
     pub public_key: String,
-    /// Private key returned once to the merchant and never persisted by `FastPay`.
+    /// Private 32-byte seed used for signing.
     pub private_key: String,
 }
 
@@ -25,21 +25,38 @@ pub enum MerchantSignatureError {
     /// The private key must decode to an Ed25519 32-byte seed.
     #[error("无效的 Ed25519 私钥")]
     InvalidPrivateKey,
+    /// The public key must decode to a valid Ed25519 32-byte public key.
+    #[error("无效的 Ed25519 公钥")]
+    InvalidPublicKey,
 }
 
-/// Generates a fresh Ed25519 key pair.
-///
-/// The private key is a 32-byte seed. Callers must deliver it once over an
-/// authenticated TLS connection and must not persist it on the server.
+/// Generates a fresh Ed25519 key pair for platform configuration and tests.
 #[must_use]
-pub fn generate_key_pair() -> MerchantKeyPair {
+pub fn generate_key_pair() -> Ed25519KeyPair {
     let mut private_key = [0_u8; 32];
     rand::rng().fill(&mut private_key);
     let signing_key = SigningKey::from_bytes(&private_key);
-    MerchantKeyPair {
+    Ed25519KeyPair {
         public_key: STANDARD.encode(signing_key.verifying_key().as_bytes()),
         private_key: STANDARD.encode(private_key),
     }
+}
+
+/// Validates and canonicalizes a Base64-encoded Ed25519 public key.
+///
+/// # Errors
+///
+/// Returns an error unless the input is a standard-Base64-encoded, valid
+/// 32-byte Ed25519 public key.
+pub fn normalize_public_key(public_key: &str) -> Result<String, MerchantSignatureError> {
+    let bytes = STANDARD
+        .decode(public_key.trim())
+        .map_err(|_| MerchantSignatureError::InvalidPublicKey)?;
+    let bytes: [u8; 32] = bytes
+        .try_into()
+        .map_err(|_| MerchantSignatureError::InvalidPublicKey)?;
+    VerifyingKey::from_bytes(&bytes).map_err(|_| MerchantSignatureError::InvalidPublicKey)?;
+    Ok(STANDARD.encode(bytes))
 }
 
 /// Builds the UTF-8 payload covered by the merchant signature.
@@ -117,7 +134,9 @@ pub fn verify_sign(params: &BTreeMap<String, String>, sign: &str, public_key: &s
 mod tests {
     use std::collections::BTreeMap;
 
-    use super::{canonicalize, generate_key_pair, generate_sign, verify_sign};
+    use super::{
+        canonicalize, generate_key_pair, generate_sign, normalize_public_key, verify_sign,
+    };
 
     #[test]
     fn canonicalize_should_sort_parameters_and_exclude_signature_and_empty_values() {
@@ -153,5 +172,20 @@ mod tests {
         params.insert("amount".into(), "100.00".into());
 
         assert!(!verify_sign(&params, &signature, &key_pair.public_key));
+    }
+
+    #[test]
+    fn normalize_public_key_should_accept_a_locally_generated_public_key() {
+        let key_pair = generate_key_pair();
+
+        assert_eq!(
+            normalize_public_key(&format!("  {}\n", key_pair.public_key)),
+            Ok(key_pair.public_key)
+        );
+    }
+
+    #[test]
+    fn normalize_public_key_should_reject_non_key_material() {
+        assert!(normalize_public_key("not-a-public-key").is_err());
     }
 }

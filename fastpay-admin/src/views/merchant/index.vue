@@ -60,7 +60,7 @@
               {{ formatTime(row.createTime) }}
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="220" fixed="right">
+          <el-table-column label="操作" width="180" fixed="right">
             <template #default="{ row }">
               <el-button type="primary" link size="small" @click="handleView(row)">详情</el-button>
               <el-button type="primary" link size="small" @click="handleEdit(row)">编辑</el-button>
@@ -72,7 +72,6 @@
               >
                 {{ row.status === 1 ? '禁用' : '启用' }}
               </el-button>
-              <el-button type="warning" link size="small" @click="handleResetKey(row)">重置密钥</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -174,14 +173,6 @@
       </el-descriptions>
     </el-dialog>
 
-    <el-dialog v-model="privateKeyVisible" title="Ed25519 私钥仅显示一次" width="640px" :close-on-click-modal="false" @closed="clearIssuedPrivateKey">
-      <el-alert type="warning" :closable="false" :title="`${issuedMerchantNo} 的私钥不会存入 FastPay，请安全交付给商户并立即备份。`" />
-      <div class="private-key-box">{{ issuedPrivateKey }}</div>
-      <template #footer>
-        <el-button type="primary" @click="copyText(issuedPrivateKey)">复制私钥</el-button>
-        <el-button @click="privateKeyVisible = false">我已保存</el-button>
-      </template>
-    </el-dialog>
   </div>
 </template>
 
@@ -191,7 +182,7 @@
  */
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getMerchantPage, createMerchant, updateMerchant, updateMerchantStatus, resetMerchantApiKey } from '@/api'
+import { getMerchantPage, createMerchant, updateMerchant, updateMerchantStatus } from '@/api'
 
 // 查询参数
 const queryParams = reactive({
@@ -234,20 +225,6 @@ const formRules = {
 // 详情弹窗
 const detailVisible = ref(false)
 const currentMerchant = ref({})
-const privateKeyVisible = ref(false)
-const issuedPrivateKey = ref('')
-const issuedMerchantNo = ref('')
-
-const showIssuedPrivateKey = (merchant) => {
-  issuedPrivateKey.value = merchant?.apiPrivateKey || ''
-  issuedMerchantNo.value = merchant?.merchantNo || ''
-  privateKeyVisible.value = Boolean(issuedPrivateKey.value)
-}
-
-const clearIssuedPrivateKey = () => {
-  issuedPrivateKey.value = ''
-  issuedMerchantNo.value = ''
-}
 
 // 加载数据
 const loadData = async () => {
@@ -323,8 +300,7 @@ const handleFormSubmit = async () => {
         await updateMerchant(formData.id, formData)
         ElMessage.success('更新成功')
       } else {
-        const res = await createMerchant(formData)
-        showIssuedPrivateKey(res.data)
+        await createMerchant(formData)
         ElMessage.success('创建成功')
       }
       formVisible.value = false
@@ -346,19 +322,6 @@ const handleStatus = (record, status) => {
     await updateMerchantStatus(record.id, status)
     ElMessage.success('操作成功')
     loadData()
-  }).catch(() => {})
-}
-
-// 重置API密钥
-const handleResetKey = (record) => {
-  ElMessageBox.confirm(
-    '重置后原密钥将失效，请及时通知商户更新配置',
-    '确定要重置该商户的API密钥吗？',
-    { type: 'warning' }
-  ).then(async () => {
-    const res = await resetMerchantApiKey(record.id)
-    ElMessage.success('重置成功')
-    showIssuedPrivateKey(res.data)
   }).catch(() => {})
 }
 
@@ -402,13 +365,4 @@ onMounted(() => {
   word-break: break-all;
 }
 
-.private-key-box {
-  margin-top: 16px;
-  padding: 16px;
-  border-radius: 10px;
-  background: #f5f5f7;
-  font-family: 'SFMono-Regular', Consolas, monospace;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-}
 </style>
