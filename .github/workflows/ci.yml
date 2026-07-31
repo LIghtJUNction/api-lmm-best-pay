@@ -8,15 +8,15 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
           cache: maven
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: '22'
           cache: npm
@@ -31,6 +31,12 @@ jobs:
       - name: Verify demo
         working-directory: fastpay-demo
         run: mvn --batch-mode verify
+
+      - name: Verify Rust server
+        working-directory: fastpay-server-rust
+        run: |
+          cargo test --locked
+          cargo clippy --locked --all-targets -- -D warnings
 
       - name: Build admin
         working-directory: fastpay-admin
