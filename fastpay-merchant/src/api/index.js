@@ -156,6 +156,13 @@ export function getNotifyConfig() {
   return request.get('/merchant/notify/config')
 }
 
+/**
+ * 登记手机监听设备的 Ed25519 公钥
+ */
+export function updateNotifyPublicKey(publicKey) {
+  return request.put('/merchant/notify/public-key', { publicKey })
+}
+
 // ==================== 二维码管理 ====================
 
 /**

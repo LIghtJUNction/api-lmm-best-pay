@@ -1,17 +1,22 @@
 //! Signed payment-listener callbacks and atomic order confirmation.
 
+use std::collections::BTreeMap;
+
 use axum::{Json, Router, extract::State, routing::post};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use chrono::Utc;
-use hmac::{Hmac, Mac};
-use percent_encoding::percent_decode_str;
 use serde::{Deserialize, Deserializer, de::Error as _};
 use sha2::{Digest, Sha256};
 use sqlx::{FromRow, Sqlite, Transaction};
 
 use crate::{
-    AppState, error::AppError, hub::PaymentEvent, merchant_notify::spawn_delivery, money::Money,
+    AppState,
+    error::AppError,
+    hub::PaymentEvent,
+    merchant_notify::spawn_delivery,
+    money::Money,
     response::ApiResponse,
+    sign::{SIGNATURE_ALGORITHM, generate_sign, verify_sign},
 };
 
 const LISTENER_TIMESTAMP_TOLERANCE_MILLIS: i64 = 120_000;
@@ -35,6 +40,7 @@ struct PayNotification {
     #[serde(default)]
     receive_time: String,
     timestamp: String,
+    signature_algorithm: String,
     sign: String,
 }
 
@@ -64,7 +70,7 @@ struct ListenerChannel {
     pay_type: String,
     channel_status: i64,
     merchant_status: i64,
-    listener_secret: String,
+    listener_public_key: Option<String>,
 }
 
 #[derive(Debug, FromRow)]
@@ -92,7 +98,7 @@ async fn callback(
         .ok_or_else(|| AppError::Business("通道ID不能为空".into()))?;
     let channel = sqlx::query_as::<_, ListenerChannel>(
         "SELECT c.merchant_id, c.pay_type, c.status AS channel_status, \
-                m.status AS merchant_status, m.api_secret AS listener_secret \
+                m.status AS merchant_status, m.listener_public_key \
          FROM fp_merchant_channel c \
          JOIN fp_merchant m ON m.id = c.merchant_id \
          WHERE c.id = ? AND c.deleted = 0 AND m.deleted = 0",
@@ -108,12 +114,12 @@ async fn callback(
     if channel.merchant_status != 1 {
         return Err(AppError::Business("商户已禁用".into()));
     }
-    if !verify_listener_sign(
-        &notification.timestamp,
-        &notification.sign,
-        &channel.listener_secret,
-        Utc::now().timestamp_millis(),
-    ) {
+    let public_key = channel
+        .listener_public_key
+        .as_deref()
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| AppError::Business("当前商户未配置监听设备公钥".into()))?;
+    if !verify_listener_notification(&notification, public_key, Utc::now().timestamp_millis()) {
         return Err(AppError::Business("签名验证失败".into()));
     }
 
@@ -306,50 +312,95 @@ fn parse_notification_amount(
         .map_err(|message| AppError::Business(message.into()))
 }
 
-fn verify_listener_sign(timestamp: &str, sign: &str, secret: &str, now_millis: i64) -> bool {
-    let Ok(timestamp_millis) = timestamp.parse::<i64>() else {
+fn verify_listener_notification(
+    notification: &PayNotification,
+    public_key: &str,
+    now_millis: i64,
+) -> bool {
+    let Ok(timestamp_millis) = notification.timestamp.parse::<i64>() else {
         return false;
     };
     if now_millis.abs_diff(timestamp_millis) > LISTENER_TIMESTAMP_TOLERANCE_MILLIS.unsigned_abs() {
         return false;
     }
-    let Ok(signature) = STANDARD.decode(percent_decode_str(sign).collect::<Vec<_>>()) else {
+    if notification.signature_algorithm != SIGNATURE_ALGORITHM {
         return false;
-    };
-    let Ok(mut mac) = Hmac::<Sha256>::new_from_slice(secret.as_bytes()) else {
-        return false;
-    };
-    mac.update(format!("{timestamp}\n{secret}").as_bytes());
-    mac.verify_slice(&signature).is_ok()
+    }
+    verify_sign(
+        &listener_signing_params(notification),
+        &notification.sign,
+        public_key,
+    )
 }
 
-/// Builds the listener signature used by compatibility tests and clients.
-#[must_use]
-pub fn generate_listener_sign(timestamp: &str, secret: &str) -> String {
-    let Ok(mut mac) = Hmac::<Sha256>::new_from_slice(secret.as_bytes()) else {
-        return String::new();
-    };
-    mac.update(format!("{timestamp}\n{secret}").as_bytes());
-    percent_encoding::utf8_percent_encode(
-        &STANDARD.encode(mac.finalize().into_bytes()),
-        percent_encoding::NON_ALPHANUMERIC,
-    )
-    .to_string()
+fn listener_signing_params(notification: &PayNotification) -> BTreeMap<String, String> {
+    BTreeMap::from([
+        (
+            "channelId".into(),
+            notification
+                .channel_id
+                .map_or_else(String::new, |value| value.to_string()),
+        ),
+        ("packageName".into(), notification.package_name.clone()),
+        ("title".into(), notification.title.clone()),
+        ("msg".into(), notification.msg.clone()),
+        ("receiveTime".into(), notification.receive_time.clone()),
+        ("timestamp".into(), notification.timestamp.clone()),
+        (
+            "signatureAlgorithm".into(),
+            notification.signature_algorithm.clone(),
+        ),
+    ])
+}
+
+/// Builds an Ed25519 listener signature for integration tests and clients.
+///
+/// # Errors
+///
+/// Returns an error when the private key is not a valid Base64 Ed25519 seed.
+pub fn generate_listener_sign(
+    params: &BTreeMap<String, String>,
+    private_key: &str,
+) -> Result<String, crate::sign::MerchantSignatureError> {
+    generate_sign(params, private_key)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{generate_listener_sign, verify_listener_sign};
+    use crate::sign::{SIGNATURE_ALGORITHM, generate_key_pair};
+
+    use super::{
+        PayNotification, generate_listener_sign, listener_signing_params,
+        verify_listener_notification,
+    };
+
+    fn notification(timestamp: &str) -> PayNotification {
+        PayNotification {
+            channel_id: Some(1),
+            package_name: "com.tencent.mm".into(),
+            title: "微信支付".into(),
+            msg: "微信支付收款0.01元".into(),
+            receive_time: "2026-08-01 12:00:00".into(),
+            timestamp: timestamp.into(),
+            signature_algorithm: SIGNATURE_ALGORITHM.into(),
+            sign: String::new(),
+        }
+    }
 
     #[test]
     fn listener_signature_should_round_trip() {
         let timestamp = "1700000000000";
-        let signature = generate_listener_sign(timestamp, "secret");
+        let key_pair = generate_key_pair();
+        let mut notification = notification(timestamp);
+        notification.sign = generate_listener_sign(
+            &listener_signing_params(&notification),
+            &key_pair.private_key,
+        )
+        .unwrap_or_else(|error| panic!("generated key should sign: {error}"));
 
-        assert!(verify_listener_sign(
-            timestamp,
-            &signature,
-            "secret",
+        assert!(verify_listener_notification(
+            &notification,
+            &key_pair.public_key,
             1_700_000_000_000
         ));
     }
@@ -357,13 +408,36 @@ mod tests {
     #[test]
     fn listener_signature_should_reject_stale_timestamp() {
         let timestamp = "1700000000000";
-        let signature = generate_listener_sign(timestamp, "secret");
+        let key_pair = generate_key_pair();
+        let mut notification = notification(timestamp);
+        notification.sign = generate_listener_sign(
+            &listener_signing_params(&notification),
+            &key_pair.private_key,
+        )
+        .unwrap_or_else(|error| panic!("generated key should sign: {error}"));
 
-        assert!(!verify_listener_sign(
-            timestamp,
-            &signature,
-            "secret",
+        assert!(!verify_listener_notification(
+            &notification,
+            &key_pair.public_key,
             1_700_000_120_001
+        ));
+    }
+
+    #[test]
+    fn listener_signature_should_reject_tampered_message() {
+        let key_pair = generate_key_pair();
+        let mut notification = notification("1700000000000");
+        notification.sign = generate_listener_sign(
+            &listener_signing_params(&notification),
+            &key_pair.private_key,
+        )
+        .unwrap_or_else(|error| panic!("generated key should sign: {error}"));
+        notification.msg = "微信支付收款100.00元".into();
+
+        assert!(!verify_listener_notification(
+            &notification,
+            &key_pair.public_key,
+            1_700_000_000_000
         ));
     }
 }

@@ -18,7 +18,12 @@ use sqlx::SqlitePool;
 use tempfile::TempDir;
 use tower::ServiceExt;
 
-async fn test_app() -> (axum::Router, SqlitePool, TempDir, String) {
+struct TestKeys {
+    merchant_private_key: String,
+    listener_private_key: String,
+}
+
+async fn test_app() -> (axum::Router, SqlitePool, TempDir, TestKeys) {
     let directory = tempfile::tempdir().unwrap_or_else(|error| {
         panic!("temporary directory should be created: {error}");
     });
@@ -38,13 +43,15 @@ async fn test_app() -> (axum::Router, SqlitePool, TempDir, String) {
         .unwrap_or_else(|error| panic!("test router should build: {error}"));
 
     let signing_keys = generate_key_pair();
+    let listener_keys = generate_key_pair();
     sqlx::query(
         "INSERT INTO fp_merchant \
          (id, merchant_no, merchant_name, username, password, api_key, api_secret, \
-          api_public_key, status) VALUES \
-         (1, 'M10001', '测试商户', 'merchant', 'hash', 'key', 'secret', ?, 1)",
+          api_public_key, listener_public_key, status) VALUES \
+         (1, 'M10001', '测试商户', 'merchant', 'hash', 'key', 'secret', ?, ?, 1)",
     )
     .bind(signing_keys.public_key)
+    .bind(listener_keys.public_key)
     .execute(&pool)
     .await
     .unwrap_or_else(|error| panic!("merchant fixture should insert: {error}"));
@@ -77,7 +84,15 @@ async fn test_app() -> (axum::Router, SqlitePool, TempDir, String) {
     .await
     .unwrap_or_else(|error| panic!("QR fixture should insert: {error}"));
 
-    (app, pool, directory, signing_keys.private_key)
+    (
+        app,
+        pool,
+        directory,
+        TestKeys {
+            merchant_private_key: signing_keys.private_key,
+            listener_private_key: listener_keys.private_key,
+        },
+    )
 }
 
 fn sign_request(params: &BTreeMap<String, String>, private_key: &str) -> String {
@@ -139,6 +154,7 @@ async fn create_signed_order(
 
 async fn send_listener_notification(
     app: &axum::Router,
+    listener_private_key: &str,
     channel_id: impl Into<Value>,
     package_name: &str,
     title: &str,
@@ -147,6 +163,20 @@ async fn send_listener_notification(
 ) -> Value {
     let timestamp = chrono::Utc::now().timestamp_millis().to_string();
     let channel_id = channel_id.into();
+    let channel_id_for_signing = channel_id
+        .as_i64()
+        .map(|value| value.to_string())
+        .or_else(|| channel_id.as_str().map(str::to_owned))
+        .unwrap_or_default();
+    let signing_params = BTreeMap::from([
+        ("channelId".into(), channel_id_for_signing),
+        ("packageName".into(), package_name.into()),
+        ("title".into(), title.into()),
+        ("msg".into(), message.into()),
+        ("receiveTime".into(), receive_time.into()),
+        ("timestamp".into(), timestamp.clone()),
+        ("signatureAlgorithm".into(), "Ed25519".into()),
+    ]);
     let body = serde_json::json!({
         "channelId": channel_id,
         "packageName": package_name,
@@ -154,7 +184,9 @@ async fn send_listener_notification(
         "msg": message,
         "receiveTime": receive_time,
         "timestamp": timestamp,
-        "sign": generate_listener_sign(&timestamp, "secret")
+        "signatureAlgorithm": "Ed25519",
+        "sign": generate_listener_sign(&signing_params, listener_private_key)
+            .unwrap_or_else(|error| panic!("listener notification should sign: {error}"))
     });
     let response = app
         .clone()
@@ -244,7 +276,7 @@ async fn prefixed_service_root_should_report_the_rust_sqlite_runtime() {
 
 #[tokio::test]
 async fn create_order_should_return_at_least_ten_minutes_of_ttl() {
-    let (app, _pool, _directory, private_key) = test_app().await;
+    let (app, _pool, _directory, keys) = test_app().await;
     let timestamp = chrono::Utc::now().timestamp();
     let params = BTreeMap::from([
         ("merchantNo".into(), "M10001".into()),
@@ -255,7 +287,7 @@ async fn create_order_should_return_at_least_ten_minutes_of_ttl() {
         ("subject".into(), "测试订单".into()),
         ("timestamp".into(), timestamp.to_string()),
     ]);
-    let sign = sign_request(&params, &private_key);
+    let sign = sign_request(&params, &keys.merchant_private_key);
     let request_body = serde_json::json!({
         "merchantNo": "M10001",
         "outTradeNo": "ORDER-1",
@@ -340,7 +372,7 @@ async fn create_order_should_reject_invalid_signature_without_writing_order() {
 
 #[tokio::test]
 async fn signed_listener_callback_should_atomically_confirm_matching_order() {
-    let (app, _pool, _directory, private_key) = test_app().await;
+    let (app, _pool, _directory, keys) = test_app().await;
     let timestamp = chrono::Utc::now().timestamp();
     let params = BTreeMap::from([
         ("merchantNo".into(), "M10001".into()),
@@ -359,7 +391,7 @@ async fn signed_listener_callback_should_atomically_confirm_matching_order() {
         "amount": "8.88",
         "subject": "回调测试",
         "timestamp": timestamp,
-        "sign": sign_request(&params, &private_key)
+        "sign": sign_request(&params, &keys.merchant_private_key)
     });
     let create_response = app
         .clone()
@@ -373,27 +405,16 @@ async fn signed_listener_callback_should_atomically_confirm_matching_order() {
         .unwrap_or_else(|error| panic!("create request should complete: {error}"));
     assert_eq!(create_response.status(), StatusCode::OK);
 
-    let listener_timestamp = chrono::Utc::now().timestamp_millis().to_string();
-    let notify_body = serde_json::json!({
-        "channelId": 1,
-        "packageName": "com.eg.android.AlipayGphone",
-        "title": "你已成功收款8.88元（新顾客消费）",
-        "msg": "支付宝到账",
-        "receiveTime": "2026-07-31 12:00:00",
-        "timestamp": listener_timestamp,
-        "sign": generate_listener_sign(&listener_timestamp, "secret")
-    });
-    let notify_response = app
-        .clone()
-        .oneshot(
-            Request::post("/api/notify/callback")
-                .header("content-type", "application/json")
-                .body(Body::from(notify_body.to_string()))
-                .unwrap_or_else(|error| panic!("notify request should build: {error}")),
-        )
-        .await
-        .unwrap_or_else(|error| panic!("notify request should complete: {error}"));
-    assert_eq!(notify_response.status(), StatusCode::OK);
+    send_listener_notification(
+        &app,
+        &keys.listener_private_key,
+        1,
+        "com.eg.android.AlipayGphone",
+        "你已成功收款8.88元（新顾客消费）",
+        "支付宝到账",
+        "2026-07-31 12:00:00",
+    )
+    .await;
 
     let query_timestamp = chrono::Utc::now().timestamp();
     let query_params = BTreeMap::from([
@@ -401,7 +422,7 @@ async fn signed_listener_callback_should_atomically_confirm_matching_order() {
         ("outTradeNo".into(), "ORDER-NOTIFY".into()),
         ("timestamp".into(), query_timestamp.to_string()),
     ]);
-    let query_sign = sign_request(&query_params, &private_key);
+    let query_sign = sign_request(&query_params, &keys.merchant_private_key);
     let query_sign = utf8_percent_encode(&query_sign, NON_ALPHANUMERIC);
     let query_response = app
         .oneshot(
@@ -427,10 +448,10 @@ async fn signed_listener_callback_should_atomically_confirm_matching_order() {
 
 #[tokio::test]
 async fn listener_callback_should_only_confirm_an_order_from_its_channel() {
-    let (app, pool, _directory, private_key) = test_app().await;
+    let (app, pool, _directory, keys) = test_app().await;
     create_signed_order(
         &app,
-        &private_key,
+        &keys.merchant_private_key,
         "ORDER-CHANNEL-ONE",
         "S10001",
         "alipay",
@@ -439,7 +460,7 @@ async fn listener_callback_should_only_confirm_an_order_from_its_channel() {
     .await;
     create_signed_order(
         &app,
-        &private_key,
+        &keys.merchant_private_key,
         "ORDER-CHANNEL-TWO",
         "S10002",
         "alipay",
@@ -449,6 +470,7 @@ async fn listener_callback_should_only_confirm_an_order_from_its_channel() {
 
     send_listener_notification(
         &app,
+        &keys.listener_private_key,
         2,
         "com.eg.android.AlipayGphone",
         "你已成功收款7.77元（新顾客消费）",
@@ -477,10 +499,10 @@ async fn listener_callback_should_only_confirm_an_order_from_its_channel() {
 
 #[tokio::test]
 async fn repeated_listener_notification_should_not_confirm_a_second_order() {
-    let (app, pool, _directory, private_key) = test_app().await;
+    let (app, pool, _directory, keys) = test_app().await;
     create_signed_order(
         &app,
-        &private_key,
+        &keys.merchant_private_key,
         "ORDER-REPLAY-ONE",
         "S10001",
         "alipay",
@@ -489,7 +511,7 @@ async fn repeated_listener_notification_should_not_confirm_a_second_order() {
     .await;
     create_signed_order(
         &app,
-        &private_key,
+        &keys.merchant_private_key,
         "ORDER-REPLAY-TWO",
         "S10001",
         "alipay",
@@ -500,6 +522,7 @@ async fn repeated_listener_notification_should_not_confirm_a_second_order() {
     for _ in 0..2 {
         send_listener_notification(
             &app,
+            &keys.listener_private_key,
             1,
             "com.eg.android.AlipayGphone",
             "你已成功收款9.99元（新顾客消费）",
@@ -522,10 +545,10 @@ async fn repeated_listener_notification_should_not_confirm_a_second_order() {
 
 #[tokio::test]
 async fn wechat_listener_notification_should_complete_the_payment_flow() {
-    let (app, pool, _directory, private_key) = test_app().await;
+    let (app, pool, _directory, keys) = test_app().await;
     create_signed_order(
         &app,
-        &private_key,
+        &keys.merchant_private_key,
         "ORDER-WECHAT",
         "S10001",
         "wxpay",
@@ -535,6 +558,7 @@ async fn wechat_listener_notification_should_complete_the_payment_flow() {
 
     send_listener_notification(
         &app,
+        &keys.listener_private_key,
         3,
         "com.tencent.mm",
         "微信收款助手",
@@ -554,10 +578,10 @@ async fn wechat_listener_notification_should_complete_the_payment_flow() {
 
 #[tokio::test]
 async fn listener_callback_should_accept_a_legacy_quoted_channel_id() {
-    let (app, pool, _directory, private_key) = test_app().await;
+    let (app, pool, _directory, keys) = test_app().await;
     create_signed_order(
         &app,
-        &private_key,
+        &keys.merchant_private_key,
         "ORDER-LEGACY-CHANNEL-ID",
         "S10001",
         "alipay",
@@ -567,6 +591,7 @@ async fn listener_callback_should_accept_a_legacy_quoted_channel_id() {
 
     send_listener_notification(
         &app,
+        &keys.listener_private_key,
         "1",
         "com.eg.android.AlipayGphone",
         "你已成功收款5.55元（新顾客消费）",

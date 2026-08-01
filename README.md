@@ -8,7 +8,7 @@ Rust，数据存储使用嵌入式 SQLite；生产运行不需要 JVM 或独立�
 - 管理员与商户独立登录、权限隔离和数据看板
 - 商户、店铺、支付通道、收款码与订单管理
 - 页面跳转支付和 JSON API 下单
-- 双向 Ed25519 支付签名与监听端 HMAC-SHA256 验签
+- 商户 API、平台回调和手机监听通知全链路 Ed25519 签名
 - WebSocket 支付结果推送
 - 商户异步回调及 1/2/4/8/16 分钟重试
 - 订单有效期最少 10 分钟
@@ -99,6 +99,7 @@ npm run build
 | `GET` | `/api/pay/status/{orderNo}` | 支付页轮询状态 |
 | `POST` | `/api/notify/callback` | 监听端收款通知 |
 | `PUT` | `/api/merchant/public-key` | 登录商户登记自己的 Ed25519 公钥 |
+| `PUT` | `/api/merchant/notify/public-key` | 登记手机监听设备的 Ed25519 公钥 |
 | `GET` | `/ws/pay/{merchantNo}/{outTradeNo}` | WebSocket 推送 |
 
 签名规则：移除 `sign`，忽略空值，按参数名排序成 `key=value`，用 `&` 连接；商户
@@ -130,10 +131,16 @@ npm run build
 ### 1. 从商户后台复制配置
 
 登录商户后台，进入“消息通道”，为微信和支付宝分别创建并启用一个通道。点击通道
-的“查看模板”，复制页面生成的回调地址、手机监听 Secret、通道 ID 和消息模板。不要
+的“查看模板”，复制页面生成的回调地址、通道 ID 和消息模板。不要
 照抄旧版截图中的 IP、端口或通道 ID；通道 ID 以当前后台列表为准，删除重建后可能
 变化。随后在“店铺管理”的收款码配置中，把微信或支付宝收款码绑定到对应的消息通道；
 服务只会用该通道的通知确认绑定到它的订单，不会跨通道按金额误匹配。
+
+手机端必须使用自维护版
+[`LIghtJUNction/SmsForwarder`](https://github.com/LIghtJUNction/SmsForwarder)。在该 App
+的 Webhook 页面选择 `Ed25519（推荐）`，App 会在手机本地生成设备密钥。点击“复制公钥”，
+将公钥粘贴到商户后台“监听设备公钥”并保存。私钥经过 Android Keystore 包装后只保存在
+手机上，不显示、不上传，也不能填写到 FastPay。
 
 生产环境的监听地址为：
 
@@ -150,13 +157,14 @@ https://<域名>[:TLS端口]/fastpay-server/api/notify/callback
 ### 2. 创建 Webhook 发送通道
 
 在 SmsForwarder 的“发送通道”中点击 `+`，选择 `Webhook`。微信和支付宝必须分别
-创建一个 Webhook；两者使用相同的回调地址和手机监听 Secret，但消息模板中的
+创建一个 Webhook；两者使用同一部手机的设备密钥和相同回调地址，但消息模板中的
 `channelId` 不同。
 
 - 请求方法：`POST`
 - Header：`Content-Type: application/json`
 - Webhook Server：使用上一步复制的监听地址
-- Secret：使用“查看模板”显示的手机监听 Secret，不要添加引号、空格或换行
+- 签名方式：`Ed25519（推荐）`
+- 设备公钥：从 App 复制到 FastPay；私钥不需要也不允许导出到服务器
 - 成功应答关键字：`操作成功`
 - 代理：通常选择“无代理”
 
@@ -166,18 +174,19 @@ https://<域名>[:TLS端口]/fastpay-server/api/notify/callback
 微信消息模板，将 `CHANNEL_ID` 替换为微信通道的实际数字 ID：
 
 ```json
-{"channelId":CHANNEL_ID,"title":"[title]","msg":"[msg]","receiveTime":"[receive_time]","timestamp":"[timestamp]","sign":"[sign]"}
+{"channelId":CHANNEL_ID,"packageName":"{{PACKAGE_NAME}}","title":"[title]","msg":"[msg]","receiveTime":"[receive_time]","timestamp":"[timestamp]","signatureAlgorithm":"Ed25519","sign":"[sign]"}
 ```
 
 支付宝消息模板，将 `CHANNEL_ID` 替换为支付宝通道的实际数字 ID：
 
 ```json
-{"channelId":CHANNEL_ID,"title":"[title]","msg":"[msg]","receiveTime":"[receive_time]","timestamp":"[timestamp]","sign":"[sign]"}
+{"channelId":CHANNEL_ID,"packageName":"{{PACKAGE_NAME}}","title":"[title]","msg":"[msg]","receiveTime":"[receive_time]","timestamp":"[timestamp]","signatureAlgorithm":"Ed25519","sign":"[sign]"}
 ```
 
-SmsForwarder 会根据 Secret 自动生成 `[timestamp]` 和 `[sign]`，不要把它们换成固定
-值。服务端验签算法为 `HMAC-SHA256(timestamp + "\n" + secret, secret)`，结果使用
-标准 Base64 编码后进行 URL 百分号编码。`timestamp` 必须是当前 Unix 毫秒时间戳。
+SmsForwarder 自动生成 `[timestamp]`，并用手机内的 Ed25519 私钥生成 `[sign]`，不要
+把它们换成固定值。签名原文会移除 `sign` 和空值，再按字段名排序并以 `key=value&...`
+拼接，覆盖 `channelId`、`packageName`、`title`、`msg`、`receiveTime`、`timestamp` 和
+`signatureAlgorithm`。签名使用标准 Base64；服务端只用已登记公钥验签。
 
 ### 3. 创建通知转发规则
 

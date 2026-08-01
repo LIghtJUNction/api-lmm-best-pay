@@ -124,8 +124,9 @@ wss://your-domain/fastpay-server/ws/pay/{merchantNo}/{outTradeNo}
 
 ## 监听端通知
 
-监听软件向 `POST /api/notify/callback` 发送通道 ID、包名、通知标题/内容、接收时间、
-时间戳和 HMAC-SHA256 签名。商户后台的通道模板会生成所需配置。不要公开通道 Secret。
+自维护版 SmsForwarder 向 `POST /api/notify/callback` 发送通道 ID、包名、通知标题/内容、
+接收时间、时间戳和 Ed25519 签名。设备私钥只保存在手机；商户后台仅登记设备公钥并
+生成所需模板。手机换机或主动轮换密钥后，必须重新登记公钥。
 
 ## 常见问题
 

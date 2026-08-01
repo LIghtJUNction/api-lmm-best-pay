@@ -13,7 +13,6 @@ bcrypt = "0.17.1"
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 ed25519-dalek = "2.2.0"
 futures-util = "0.3.32"
-hmac = "0.12.1"
 jsonwebtoken = { version = "10.3.0", default-features = false, features = ["rust_crypto"] }
 md5 = "0.8.0" # Legacy password verification only; payment signatures use Ed25519.
 percent-encoding = "2.3.2"

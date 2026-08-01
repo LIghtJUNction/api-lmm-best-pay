@@ -201,7 +201,7 @@ async fn merchant_should_not_read_another_merchants_shop() {
 }
 
 #[tokio::test]
-async fn merchant_should_register_a_locally_generated_public_key_without_uploading_private_key() {
+async fn merchant_should_register_api_and_listener_public_keys_without_uploading_private_keys() {
     let (app, pool, _directory) = test_app().await;
     sqlx::query(
         "INSERT INTO fp_merchant \
@@ -214,6 +214,7 @@ async fn merchant_should_register_a_locally_generated_public_key_without_uploadi
     .unwrap_or_else(|error| panic!("merchant fixture should insert: {error}"));
     let token = login(app.clone(), "/api/merchant/login", "merchant", "secret").await;
     let local_key_pair = generate_key_pair();
+    let listener_key_pair = generate_key_pair();
 
     let (_status, updated) = json_request(
         app.clone(),
@@ -226,6 +227,14 @@ async fn merchant_should_register_a_locally_generated_public_key_without_uploadi
     let returned_public_key = updated["data"]["apiPublicKey"]
         .as_str()
         .unwrap_or_else(|| panic!("registration should return public key: {updated}"));
+    let (_status, listener_updated) = json_request(
+        app.clone(),
+        "PUT",
+        "/api/merchant/notify/public-key",
+        Some(&token),
+        serde_json::json!({"publicKey": listener_key_pair.public_key}),
+    )
+    .await;
 
     let (_status, info) = json_request(
         app.clone(),
@@ -243,11 +252,11 @@ async fn merchant_should_register_a_locally_generated_public_key_without_uploadi
         Value::Null,
     )
     .await;
-    let stored_listener_secret: String =
-        sqlx::query_scalar("SELECT api_secret FROM fp_merchant WHERE merchant_no = 'M1'")
+    let stored_listener_public_key: Option<String> =
+        sqlx::query_scalar("SELECT listener_public_key FROM fp_merchant WHERE merchant_no = 'M1'")
             .fetch_one(&pool)
             .await
-            .unwrap_or_else(|error| panic!("listener secret should read: {error}"));
+            .unwrap_or_else(|error| panic!("listener public key should read: {error}"));
     let stored_api_key: String =
         sqlx::query_scalar("SELECT api_key FROM fp_merchant WHERE merchant_no = 'M1'")
             .fetch_one(&pool)
@@ -257,18 +266,24 @@ async fn merchant_should_register_a_locally_generated_public_key_without_uploadi
     assert_eq!(
         (
             returned_public_key,
+            listener_updated["code"].as_i64(),
             info["data"]["apiPrivateKey"].as_str(),
             info["data"]["listenerSecret"].as_str(),
             notify_config["data"]["listenerSecret"].as_str(),
-            stored_listener_secret.as_str(),
+            notify_config["data"]["listenerPublicKey"].as_str(),
+            notify_config["data"]["signatureAlgorithm"].as_str(),
+            stored_listener_public_key.as_deref(),
             stored_api_key.as_str(),
         ),
         (
             local_key_pair.public_key.as_str(),
+            Some(200),
             None,
             None,
-            Some("listener-secret"),
-            "listener-secret",
+            None,
+            Some(listener_key_pair.public_key.as_str()),
+            Some("Ed25519"),
+            Some(listener_key_pair.public_key.as_str()),
             "key",
         )
     );

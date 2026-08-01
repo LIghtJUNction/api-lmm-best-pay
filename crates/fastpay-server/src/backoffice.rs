@@ -30,6 +30,10 @@ pub fn backoffice_routes() -> Router<AppState> {
         .route("/api/merchant/dashboard", get(merchant_dashboard))
         .route("/api/merchant/callback-config", put(update_callback_config))
         .route("/api/merchant/public-key", put(update_own_public_key))
+        .route(
+            "/api/merchant/notify/public-key",
+            put(update_listener_public_key),
+        )
         .route("/api/merchant/notify/config", get(notify_config))
         .merge(resources::routes())
 }
@@ -405,6 +409,26 @@ struct PublicKeyInput {
     public_key: String,
 }
 
+async fn update_listener_public_key(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(input): Json<PublicKeyInput>,
+) -> Result<Json<ApiResponse<()>>, AppError> {
+    let merchant_id = user.require_merchant()?;
+    let public_key = crate::sign::normalize_public_key(&input.public_key)
+        .map_err(|error| AppError::Business(error.to_string()))?;
+    sqlx::query(
+        "UPDATE fp_merchant SET listener_public_key = ?, update_time = ? \
+         WHERE id = ? AND deleted = 0",
+    )
+    .bind(public_key)
+    .bind(Utc::now().timestamp())
+    .bind(merchant_id)
+    .execute(&state.pool)
+    .await?;
+    Ok(Json(ApiResponse::success(())))
+}
+
 async fn update_own_public_key(
     State(state): State<AppState>,
     user: AuthUser,
@@ -420,14 +444,16 @@ async fn notify_config(
     user: AuthUser,
 ) -> Result<Json<ApiResponse<serde_json::Value>>, AppError> {
     let merchant_id = user.require_merchant()?;
-    let listener_secret: String =
-        sqlx::query_scalar("SELECT api_secret FROM fp_merchant WHERE id = ? AND deleted = 0")
-            .bind(merchant_id)
-            .fetch_one(&state.pool)
-            .await?;
+    let listener_public_key: Option<String> = sqlx::query_scalar(
+        "SELECT listener_public_key FROM fp_merchant WHERE id = ? AND deleted = 0",
+    )
+    .bind(merchant_id)
+    .fetch_one(&state.pool)
+    .await?;
     Ok(Json(ApiResponse::success(serde_json::json!({
         "callbackUrl": state.config.notify_callback_url,
-        "listenerSecret": listener_secret
+        "listenerPublicKey": listener_public_key,
+        "signatureAlgorithm": crate::sign::SIGNATURE_ALGORITHM
     }))))
 }
 

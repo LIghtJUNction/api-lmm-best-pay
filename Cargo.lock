@@ -525,7 +525,6 @@ dependencies = [
  "chrono",
  "ed25519-dalek",
  "futures-util",
- "hmac",
  "http-body-util",
  "jsonwebtoken",
  "md5",

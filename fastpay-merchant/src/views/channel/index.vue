@@ -120,24 +120,22 @@
         </div>
 
         <div class="template-section">
-          <div class="section-title">Secret（签名密钥）</div>
-          <div class="template-content">
-            <code class="secret-code">{{ showSecret ? notifySecret : '********************************' }}</code>
-            <div class="secret-actions">
-              <el-button type="primary" link size="small" @click="showSecret = !showSecret">
-                <el-icon v-if="showSecret"><Hide /></el-icon>
-                <el-icon v-else><View /></el-icon>
-                {{ showSecret ? '隐藏' : '显示' }}
-              </el-button>
-              <el-button type="primary" link size="small" @click="copyText(notifySecret)">
-                <el-icon><CopyDocument /></el-icon>
-                复制
-              </el-button>
-            </div>
-          </div>
-          <div class="secret-tip">
-            <el-icon><Warning /></el-icon>
-            请妥善保管，不要泄露给他人
+          <div class="section-title">监听设备公钥（Ed25519）</div>
+          <el-input
+            v-model="listenerPublicKey"
+            type="textarea"
+            :rows="3"
+            placeholder="在自维护版 SmsForwarder 的 Webhook 页面复制设备公钥并粘贴到这里"
+          />
+          <div class="public-key-actions">
+            <span class="public-key-tip">私钥始终保存在手机，不能填写到这里，也不会上传。</span>
+            <el-button
+              type="primary"
+              :loading="publicKeySaving"
+              @click="saveListenerPublicKey"
+            >
+              保存设备公钥
+            </el-button>
           </div>
         </div>
 
@@ -162,8 +160,8 @@
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Connection, Plus, ChatDotRound, Wallet, CopyDocument, Warning, View, Hide } from '@element-plus/icons-vue'
-import { getChannelList, addChannel, updateChannel, updateChannelStatus, deleteChannel, getNotifyConfig } from '@/api'
+import { Connection, Plus, ChatDotRound, Wallet, CopyDocument } from '@element-plus/icons-vue'
+import { getChannelList, addChannel, updateChannel, updateChannelStatus, deleteChannel, getNotifyConfig, updateNotifyPublicKey } from '@/api'
 
 // 通道列表
 const channelList = ref([])
@@ -189,8 +187,8 @@ const formRules = {
 const templateVisible = ref(false)
 const currentTemplate = ref('')
 const callbackUrl = ref('')
-const notifySecret = ref('')
-const showSecret = ref(false)
+const listenerPublicKey = ref('')
+const publicKeySaving = ref(false)
 
 // 加载通道列表
 const loadChannelList = async () => {
@@ -284,24 +282,37 @@ const handleDelete = (row) => {
 
 // 查看模版
 const handleViewTemplate = async (row) => {
-  // 重置 Secret 显示状态
-  showSecret.value = false
-  
   // 从服务端获取回调地址配置
   try {
     const res = await getNotifyConfig()
     callbackUrl.value = res.data?.callbackUrl || `${window.location.origin}/fastpay-server/api/notify/callback`
-    notifySecret.value = res.data?.listenerSecret || ''
+    listenerPublicKey.value = res.data?.listenerPublicKey || ''
   } catch (error) {
     // 如果获取失败，使用默认值
     callbackUrl.value = `${window.location.origin}/fastpay-server/api/notify/callback`
-    notifySecret.value = ''
+    listenerPublicKey.value = ''
   }
   
   // 生成模版
-  currentTemplate.value = row.template || `{"channelId":${row.id},"title":"[title]","msg":"[msg]","receiveTime":"[receive_time]","timestamp":"[timestamp]","sign":"[sign]"}`
+  currentTemplate.value = `{"channelId":${row.id},"packageName":"{{PACKAGE_NAME}}","title":"[title]","msg":"[msg]","receiveTime":"[receive_time]","timestamp":"[timestamp]","signatureAlgorithm":"Ed25519","sign":"[sign]"}`
   
   templateVisible.value = true
+}
+
+const saveListenerPublicKey = async () => {
+  const publicKey = listenerPublicKey.value.trim()
+  if (!publicKey) {
+    ElMessage.warning('请先从手机复制设备公钥')
+    return
+  }
+  publicKeySaving.value = true
+  try {
+    await updateNotifyPublicKey(publicKey)
+    listenerPublicKey.value = publicKey
+    ElMessage.success('监听设备公钥已保存')
+  } finally {
+    publicKeySaving.value = false
+  }
 }
 
 // 复制文本
@@ -447,23 +458,16 @@ onMounted(() => {
   width: 100%;
 }
 
-.secret-code {
-  color: #e6a23c !important;
-  font-weight: 500;
-  letter-spacing: 1px;
-}
-
-.secret-actions {
-  display: flex;
-  gap: 8px;
-}
-
-.secret-tip {
+.public-key-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
-  margin-top: 8px;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 10px;
+}
+
+.public-key-tip {
   font-size: 12px;
-  color: #e6a23c;
+  color: #8a8178;
 }
 </style>
