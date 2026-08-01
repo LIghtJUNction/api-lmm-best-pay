@@ -516,7 +516,7 @@ onMounted(() => {
   flex-shrink: 0;
 
   &:hover {
-    border-color: #1677ff;
+    border-color: #141413;
   }
 }
 
@@ -549,7 +549,7 @@ onMounted(() => {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  color: #1677ff;
+  color: #d97757;
   font-size: 13px;
 }
 

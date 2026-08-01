@@ -359,7 +359,7 @@ onMounted(() => {
 }
 
 .qrcode-uploader:hover {
-  border-color: #1677ff;
+  border-color: #141413;
 }
 
 .qrcode-preview {

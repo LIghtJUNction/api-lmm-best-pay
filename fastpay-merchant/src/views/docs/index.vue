@@ -80,7 +80,7 @@
             </el-row>
             <el-alert type="info" :closable="false" style="margin-top: 16px;">
               <template #title>
-                <strong>接入前准备：</strong>请先在「开发配置」页面获取您的 API Key 和 API Secret
+                <strong>接入前准备：</strong>请先在「开发配置」页面获取 API Key，并在浏览器本地生成 Ed25519 密钥对、登记公钥
               </template>
             </el-alert>
           </div>
@@ -1050,7 +1050,7 @@ print(response.json())`
     align-items: center;
     justify-content: center;
     margin: 0 auto 12px;
-    color: #1677ff;
+    color: #d97757;
   }
 
   h4 {
@@ -1102,7 +1102,7 @@ print(response.json())`
   .step-num {
     width: 28px;
     height: 28px;
-    background: #1677ff;
+    background: #141413;
     color: #fff;
     border-radius: 50%;
     display: flex;

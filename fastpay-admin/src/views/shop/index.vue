@@ -774,7 +774,7 @@ onMounted(() => {
     justify-content: center;
 
     &:hover {
-      border-color: #409eff;
+      border-color: #141413;
     }
   }
 }
@@ -813,7 +813,7 @@ onMounted(() => {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  color: #409eff;
+  color: #d97757;
 
   span {
     font-size: 12px;

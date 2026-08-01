@@ -299,7 +299,7 @@ const handleViewTemplate = async (row) => {
   }
   
   // 生成模版
-  currentTemplate.value = row.template || `{"channelId":"${row.id}","title":"[title]","msg":"[msg]","receiveTime":"[receive_time]","timestamp":"[timestamp]","sign":"[sign]"}`
+  currentTemplate.value = row.template || `{"channelId":${row.id},"title":"[title]","msg":"[msg]","receiveTime":"[receive_time]","timestamp":"[timestamp]","sign":"[sign]"}`
   
   templateVisible.value = true
 }
@@ -358,7 +358,7 @@ onMounted(() => {
 }
 
 .alipay-icon {
-  color: #1677ff;
+  color: #d97757;
 }
 
 .status-tag {
@@ -372,12 +372,12 @@ onMounted(() => {
 
 .status-enabled {
   color: #059669;
-  background: linear-gradient(135deg, #d1fae5 0%, #a7f3d0 100%);
+  background: #bcd1ca;
 }
 
 .status-disabled {
   color: #6b7280;
-  background: linear-gradient(135deg, #f3f4f6 0%, #e5e7eb 100%);
+  background: #e3dacc;
 }
 
 .pay-type-wrapper {
@@ -428,7 +428,7 @@ onMounted(() => {
 
 .template-content code {
   font-family: monospace;
-  color: #1677ff;
+  color: #d97757;
   word-break: break-all;
 }
 

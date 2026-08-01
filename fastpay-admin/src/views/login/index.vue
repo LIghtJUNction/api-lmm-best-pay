@@ -1,28 +1,29 @@
 <template>
   <div class="login-page">
+    <section class="admin-art" aria-label="管理后台介绍">
+      <p>OPERATIONS CONSOLE</p>
+      <h1>看清每一笔<br>正在发生的收款。</h1>
+      <div class="admin-art-carrier" aria-hidden="true">
+        <svg viewBox="0 0 520 360">
+          <path d="M59 262c58-5 94-32 117-83 20-43 44-75 83-92" />
+          <path d="M459 265c-56-8-93-36-111-87-16-45-39-76-77-92" />
+          <path d="M146 284c68 39 142 40 216 3" />
+          <path d="M196 72c35-13 91-11 126 4 13 44 12 128-5 171-36 12-81 11-117-4-11-53-13-126-4-171Z" />
+          <path d="M224 121h68M224 154h44M224 187h77" />
+          <circle cx="181" cy="197" r="9" /><circle cx="343" cy="195" r="9" />
+        </svg>
+      </div>
+    </section>
     <div class="login-card">
       <div class="login-header">
         <div class="logo">
-          <svg viewBox="0 0 40 40" width="64" height="64" xmlns="http://www.w3.org/2000/svg">
-            <defs>
-              <linearGradient id="login-admin-logo-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" style="stop-color:#93c5fd"/>
-                <stop offset="50%" style="stop-color:#60a5fa"/>
-                <stop offset="100%" style="stop-color:#3b82f6"/>
-              </linearGradient>
-            </defs>
-            <rect x="2" y="2" width="36" height="36" rx="10" ry="10" fill="url(#login-admin-logo-grad)"/>
-            <circle cx="20" cy="20" r="14" fill="none" stroke="rgba(255,255,255,0.2)" stroke-width="1"/>
-            <circle cx="20" cy="20" r="11" fill="none" stroke="rgba(255,255,255,0.15)" stroke-width="0.5"/>
-            <circle cx="8" cy="8" r="1.5" fill="rgba(255,255,255,0.4)"/>
-            <circle cx="32" cy="8" r="1.5" fill="rgba(255,255,255,0.4)"/>
-            <circle cx="8" cy="32" r="1.5" fill="rgba(255,255,255,0.4)"/>
-            <circle cx="32" cy="32" r="1.5" fill="rgba(255,255,255,0.4)"/>
-            <text x="20" y="26" text-anchor="middle" font-family="STKaiti, KaiTi, SimSun, serif" font-size="20" font-weight="bold" fill="white">易</text>
+          <svg viewBox="0 0 42 42" width="64" height="64" aria-hidden="true">
+            <path d="M7 4c9-3 23-2 29 4 3 8 2 20-2 28-9 3-22 2-29-2C2 25 2 12 7 4Z" />
+            <path d="M12 13c6-2 13-2 18 0M11 21c6 1 13 1 20-1M14 29c4 2 9 2 14-1" />
           </svg>
         </div>
         <h1 class="title">FAST 易支付</h1>
-        <p class="subtitle">管理后台</p>
+        <p class="subtitle">登录管理后台</p>
       </div>
       
       <el-form
@@ -58,7 +59,7 @@
             :loading="loading"
             @click="handleLogin"
           >
-            登 录
+            登录
           </el-button>
         </el-form-item>
       </el-form>
@@ -118,4 +119,3 @@ const handleLogin = async () => {
   })
 }
 </script>
-
