@@ -349,7 +349,7 @@ onMounted(() => {
 .order-no {
   font-family: 'Monaco', 'Menlo', monospace;
   font-size: 12px;
-  color: #409eff;
+  color: #d97757;
 }
 
 /* 支付类型单元格 */
@@ -368,7 +368,7 @@ onMounted(() => {
     }
     
     &.alipay {
-      color: #1677ff;
+      color: #d97757;
     }
   }
 }

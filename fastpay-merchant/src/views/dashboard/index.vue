@@ -75,7 +75,7 @@
           <div class="card-body">
             <div class="quick-actions">
               <div class="action-item" @click="$router.push('/console/shop')">
-                <div class="action-icon" style="background: #e6f7ff; color: #1677ff;">
+                <div class="action-icon" style="background: #bcd1ca; color: #141413;">
                   <el-icon><Shop /></el-icon>
                 </div>
                 <span class="action-text">店铺管理</span>

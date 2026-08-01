@@ -943,7 +943,7 @@ onMounted(() => {
 
   &.active {
     background: #e6f4ff;
-    border-color: #1677ff;
+    border-color: #141413;
   }
 }
 
@@ -1033,7 +1033,7 @@ onMounted(() => {
   flex-shrink: 0;
 
   &:hover {
-    border-color: #1677ff;
+    border-color: #141413;
   }
 }
 
@@ -1066,7 +1066,7 @@ onMounted(() => {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  color: #1677ff;
+  color: #d97757;
   font-size: 13px;
 }
 
@@ -1181,7 +1181,7 @@ onMounted(() => {
 }
 
 .no-channel-tip a {
-  color: #1677ff;
+  color: #d97757;
   text-decoration: none;
 }
 
@@ -1212,12 +1212,12 @@ onMounted(() => {
 
 .status-enabled {
   color: #059669;
-  background: linear-gradient(135deg, #d1fae5 0%, #a7f3d0 100%);
+  background: #bcd1ca;
 }
 
 .status-disabled {
   color: #6b7280;
-  background: linear-gradient(135deg, #f3f4f6 0%, #e5e7eb 100%);
+  background: #e3dacc;
 }
 
 /* 订单筛选区域 */
@@ -1232,7 +1232,7 @@ onMounted(() => {
 .order-no-text {
   font-family: 'Monaco', 'Menlo', monospace;
   font-size: 12px;
-  color: #409eff;
+  color: #d97757;
 }
 
 /* 回调次数 */

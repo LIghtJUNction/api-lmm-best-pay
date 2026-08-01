@@ -372,7 +372,7 @@ const updateChart = () => {
         barWidth: '35%',
         itemStyle: { 
           color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: '#1677ff' },
+            { offset: 0, color: '#d97757' },
             { offset: 1, color: '#69b1ff' }
           ]),
           borderRadius: [4, 4, 0, 0]
@@ -668,7 +668,7 @@ onUnmounted(() => {
 
     &.blue {
       background: #e6f4ff;
-      color: #1677ff;
+      color: #d97757;
     }
 
     &.green {
@@ -759,7 +759,7 @@ onUnmounted(() => {
   }
 
   &.alipay {
-    background: #1677ff;
+    background: #141413;
   }
 }
 
@@ -806,7 +806,7 @@ onUnmounted(() => {
 
   &:hover {
     background: #e6f4ff;
-    color: #1677ff;
+    color: #d97757;
   }
 
   span {
@@ -854,7 +854,7 @@ onUnmounted(() => {
   .today-badge {
     font-size: 10px;
     padding: 2px 6px;
-    background: #3b82f6;
+    background: #bcd1ca;
     color: #fff;
     border-radius: 4px;
   }
@@ -875,7 +875,7 @@ onUnmounted(() => {
     display: block;
     font-size: 20px;
     font-weight: 700;
-    color: #3b82f6;
+    color: #d97757;
 
     &.success {
       color: #10b981;

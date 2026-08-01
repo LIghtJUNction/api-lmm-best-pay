@@ -48,9 +48,15 @@
           <div class="card-header">
             <span class="card-title">
               <el-icon class="card-icon"><Key /></el-icon>
-              Ed25519 签名公钥
+              Ed25519 签名密钥
             </span>
-            <el-button type="primary" link :loading="savingPublicKey" @click="handleSavePublicKey">
+            <el-button
+              type="primary"
+              link
+              :loading="savingPublicKey"
+              :disabled="Boolean(generatedPrivateKey) && !privateKeyConfirmed"
+              @click="handleSavePublicKey"
+            >
               保存公钥
             </el-button>
           </div>
@@ -65,6 +71,15 @@
                   </el-button>
                 </div>
               </div>
+            </div>
+            <div class="local-key-actions">
+              <div>
+                <strong>在此设备生成</strong>
+                <p>使用浏览器 Web Crypto；生成过程不会请求服务器。</p>
+              </div>
+              <el-button type="primary" plain :loading="generatingKey" @click="handleGenerateKeyPair">
+                {{ publicKey ? '生成新密钥对' : '生成密钥对' }}
+              </el-button>
             </div>
             <div class="key-item" style="margin-top: 16px;">
               <div class="key-label">商户公钥（标准 Base64，原始 32 字节）</div>
@@ -83,9 +98,24 @@
                 </div>
               </div>
             </div>
-            <el-alert type="success" :closable="false" style="margin-top: 16px;">
+            <div v-if="generatedPrivateKey" class="private-key-vault" role="status">
+              <div class="vault-heading">
+                <span>仅在本页内存中显示的私钥</span>
+                <span class="local-only-badge">未上传</span>
+              </div>
+              <p>现在复制或下载并存入密码管理器。离开页面或保存公钥后，FastPay 无法帮你找回。</p>
+              <div class="private-key-value">{{ generatedPrivateKey }}</div>
+              <div class="vault-actions">
+                <el-button type="primary" @click="copyPrivateKey">复制私钥</el-button>
+                <el-button @click="downloadPrivateKey">下载备份</el-button>
+              </div>
+              <el-checkbox v-model="privateKeyConfirmed">
+                我已安全保存私钥，允许将对应公钥提交到 FastPay
+              </el-checkbox>
+            </div>
+            <el-alert type="success" :closable="false" class="key-safety-alert">
               <template #title>
-                私钥始终留在您的设备或密钥管理系统中，FastPay 只接收并保存公钥
+                网络请求只包含公钥；私钥不会写入浏览器存储、日志或 FastPay 数据库
               </template>
             </el-alert>
           </div>
@@ -203,13 +233,17 @@ sign = Base64.encode(Ed25519.sign(UTF8(canonical), privateKey))
  * Fast 易支付 - 开发配置
  */
 import { ref, reactive, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { getMerchantInfo, updateCallbackConfig, updatePublicKey } from '@/api'
+import { buildPublicKeyPayload, generateEd25519KeyPair } from '@/utils/ed25519'
 
 const merchantInfo = ref({})
 const saving = ref(false)
 const savingPublicKey = ref(false)
+const generatingKey = ref(false)
 const publicKey = ref('')
+const generatedPrivateKey = ref('')
+const privateKeyConfirmed = ref(false)
 
 const configForm = reactive({
   notifyUrl: '',
@@ -247,6 +281,63 @@ const copyCode = () => {
   })
 }
 
+const handleGenerateKeyPair = async () => {
+  if (publicKey.value) {
+    try {
+      await ElMessageBox.confirm(
+        '新公钥会先填入表单，但在你保存私钥并点击“保存公钥”前不会生效。继续生成吗？',
+        '生成新的 Ed25519 密钥对',
+        { confirmButtonText: '继续生成', cancelButtonText: '取消', type: 'warning' }
+      )
+    } catch {
+      return
+    }
+  }
+
+  generatingKey.value = true
+  try {
+    const keyPair = await generateEd25519KeyPair()
+    generatedPrivateKey.value = keyPair.privateKey
+    publicKey.value = keyPair.publicKey
+    privateKeyConfirmed.value = false
+    ElMessage.success('密钥对已在当前设备生成，公钥已填入')
+  } catch (error) {
+    ElMessage.error(error.message || '生成密钥失败')
+  } finally {
+    generatingKey.value = false
+  }
+}
+
+const copyPrivateKey = async () => {
+  try {
+    await navigator.clipboard.writeText(generatedPrivateKey.value)
+    privateKeyConfirmed.value = true
+    ElMessage.success('私钥已复制，请立即存入安全位置')
+  } catch {
+    ElMessage.error('复制失败，请使用下载备份')
+  }
+}
+
+const downloadPrivateKey = () => {
+  const merchantNo = merchantInfo.value.merchantNo || 'merchant'
+  const content = [
+    '# FastPay Ed25519 merchant signing key',
+    '# Keep this file private. Never upload it to FastPay.',
+    `merchantNo=${merchantNo}`,
+    `privateKey=${generatedPrivateKey.value}`,
+    `publicKey=${publicKey.value}`,
+    ''
+  ].join('\n')
+  const url = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `fastpay-${merchantNo}-ed25519.txt`
+  link.click()
+  URL.revokeObjectURL(url)
+  privateKeyConfirmed.value = true
+  ElMessage.success('密钥备份已下载，请妥善保管')
+}
+
 const handleSavePublicKey = async () => {
   const value = publicKey.value.trim()
   if (!value) {
@@ -256,15 +347,22 @@ const handleSavePublicKey = async () => {
 
   savingPublicKey.value = true
   try {
-    const res = await updatePublicKey({ publicKey: value })
+    if (generatedPrivateKey.value && !privateKeyConfirmed.value) {
+      ElMessage.warning('请先复制或下载私钥，并确认已经安全保存')
+      return
+    }
+    const res = await updatePublicKey(buildPublicKeyPayload(value))
     merchantInfo.value = res.data || {}
     publicKey.value = merchantInfo.value.apiPublicKey || ''
+    generatedPrivateKey.value = ''
+    privateKeyConfirmed.value = false
     localStorage.setItem('merchant_info', JSON.stringify(merchantInfo.value))
     ElMessage.success('公钥已保存')
   } catch (error) {
     console.error('保存公钥失败:', error)
+  } finally {
+    savingPublicKey.value = false
   }
-  savingPublicKey.value = false
 }
 
 const handleSaveConfig = async () => {
@@ -309,6 +407,93 @@ onMounted(() => {
   flex: 1;
 }
 
+.local-key-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 18px;
+  padding: 16px;
+  border: 1.5px solid #141413;
+  border-radius: 18px 14px 20px 13px;
+  background: #bcd1ca;
+
+  strong {
+    display: block;
+    margin-bottom: 4px;
+    font-size: 14px;
+  }
+
+  p {
+    color: rgba(20, 20, 19, 0.66);
+    font-size: 12px;
+    line-height: 1.5;
+  }
+}
+
+.private-key-vault {
+  margin-top: 16px;
+  padding: 18px;
+  border: 2px solid #141413;
+  border-radius: 15px 21px 14px 19px;
+  background: #e3dacc;
+
+  > p {
+    margin: 8px 0 12px;
+    color: rgba(20, 20, 19, 0.7);
+    font-size: 12px;
+    line-height: 1.55;
+  }
+}
+
+.vault-heading,
+.vault-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.vault-heading {
+  font-weight: 750;
+}
+
+.local-only-badge {
+  padding: 3px 8px;
+  border: 1px solid #141413;
+  border-radius: 999px;
+  background: #faf9f5;
+  font-size: 11px;
+}
+
+.private-key-value {
+  margin-bottom: 12px;
+  padding: 12px;
+  overflow-wrap: anywhere;
+  border: 1px solid rgba(20, 20, 19, 0.24);
+  border-radius: 10px;
+  background: #faf9f5;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.vault-actions {
+  justify-content: flex-start;
+  margin-bottom: 12px;
+}
+
+.key-safety-alert {
+  margin-top: 16px;
+}
+
+@media (max-width: 768px) {
+  .local-key-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}
+
 .sign-steps {
   display: flex;
   gap: 24px;
@@ -326,7 +511,7 @@ onMounted(() => {
   .step-num {
     width: 28px;
     height: 28px;
-    background: #1677ff;
+    background: #141413;
     color: #fff;
     border-radius: 50%;
     display: flex;

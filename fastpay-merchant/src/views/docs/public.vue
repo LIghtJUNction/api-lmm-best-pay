@@ -5,22 +5,9 @@
       <div class="header-container">
         <div class="logo" @click="$router.push('/')">
           <div class="logo-icon">
-            <svg viewBox="0 0 40 40" width="36" height="36" xmlns="http://www.w3.org/2000/svg">
-              <defs>
-                <linearGradient id="logo-grad-docs" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" style="stop-color:#93c5fd"/>
-                  <stop offset="50%" style="stop-color:#60a5fa"/>
-                  <stop offset="100%" style="stop-color:#3b82f6"/>
-                </linearGradient>
-              </defs>
-              <rect x="2" y="2" width="36" height="36" rx="10" ry="10" fill="url(#logo-grad-docs)"/>
-              <circle cx="20" cy="20" r="14" fill="none" stroke="rgba(255,255,255,0.2)" stroke-width="1"/>
-              <circle cx="20" cy="20" r="11" fill="none" stroke="rgba(255,255,255,0.15)" stroke-width="0.5"/>
-              <circle cx="8" cy="8" r="1.5" fill="rgba(255,255,255,0.4)"/>
-              <circle cx="32" cy="8" r="1.5" fill="rgba(255,255,255,0.4)"/>
-              <circle cx="8" cy="32" r="1.5" fill="rgba(255,255,255,0.4)"/>
-              <circle cx="32" cy="32" r="1.5" fill="rgba(255,255,255,0.4)"/>
-              <text x="20" y="26" text-anchor="middle" font-family="STKaiti, KaiTi, SimSun, serif" font-size="20" font-weight="bold" fill="white">易</text>
+            <svg viewBox="0 0 42 42" width="36" height="36" aria-hidden="true">
+              <path d="M7 4c9-3 23-2 29 4 3 8 2 20-2 28-9 3-22 2-29-2C2 25 2 12 7 4Z" fill="#d97757" stroke="#141413" stroke-width="2.4" stroke-linejoin="round" />
+              <path d="M12 13c6-2 13-2 18 0M11 21c6 1 13 1 20-1M14 29c4 2 9 2 14-1" fill="none" stroke="#faf9f5" stroke-width="2" stroke-linecap="round" />
             </svg>
           </div>
           <span class="logo-text">FAST 易支付</span>
@@ -87,7 +74,7 @@
                 <div class="step-num">1</div>
                 <div class="step-content">
                   <h4>注册商户</h4>
-                  <p>联系管理员开通商户账号，获取商户编号和 API Secret</p>
+                  <p>联系管理员开通商户账号，获取商户编号，并在开发配置中本地生成 Ed25519 密钥对、登记公钥</p>
                 </div>
               </div>
               <div class="step">
@@ -753,7 +740,7 @@ const errorCodes = [
   margin-left: 12px;
   padding: 4px 10px;
   background: #f0f5ff;
-  color: #1677ff;
+  color: #d97757;
   font-size: 12px;
   border-radius: 4px;
 }
@@ -857,7 +844,7 @@ const errorCodes = [
   .step-num {
     width: 28px;
     height: 28px;
-    background: #1677ff;
+    background: #141413;
     color: #fff;
     border-radius: 50%;
     display: flex;
@@ -956,14 +943,14 @@ const errorCodes = [
 
 .method-card {
   padding: 20px;
-  background: linear-gradient(135deg, #f8f9ff 0%, #f0f5ff 100%);
+  background: #e3dacc;
   border-radius: 12px;
   border: 1px solid #e6f0ff;
 
   .method-icon {
     width: 48px;
     height: 48px;
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    background: #141413;
     border-radius: 12px;
     display: flex;
     align-items: center;
@@ -1005,7 +992,7 @@ const errorCodes = [
   .step-badge {
     width: 32px;
     height: 32px;
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    background: #141413;
     color: #fff;
     border-radius: 50%;
     display: flex;

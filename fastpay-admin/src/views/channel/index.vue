@@ -345,7 +345,7 @@ onMounted(() => {
   }
 
   &.alipay {
-    background: #1677ff;
+    background: #141413;
   }
 }
 

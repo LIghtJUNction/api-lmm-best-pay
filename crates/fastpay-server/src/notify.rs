@@ -5,8 +5,8 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use chrono::Utc;
 use hmac::{Hmac, Mac};
 use percent_encoding::percent_decode_str;
-use serde::Deserialize;
-use sha2::Sha256;
+use serde::{Deserialize, Deserializer, de::Error as _};
+use sha2::{Digest, Sha256};
 use sqlx::{FromRow, Sqlite, Transaction};
 
 use crate::{
@@ -24,6 +24,7 @@ pub fn notify_routes() -> Router<AppState> {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct PayNotification {
+    #[serde(default, deserialize_with = "deserialize_optional_i64")]
     channel_id: Option<i64>,
     #[serde(default)]
     package_name: String,
@@ -35,6 +36,26 @@ struct PayNotification {
     receive_time: String,
     timestamp: String,
     sign: String,
+}
+
+fn deserialize_optional_i64<'de, D>(deserializer: D) -> Result<Option<i64>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum IntegerOrString {
+        Integer(i64),
+        String(String),
+    }
+
+    match Option::<IntegerOrString>::deserialize(deserializer)? {
+        None => Ok(None),
+        Some(IntegerOrString::Integer(value)) => Ok(Some(value)),
+        Some(IntegerOrString::String(value)) => {
+            value.trim().parse().map(Some).map_err(D::Error::custom)
+        }
+    }
 }
 
 #[derive(Debug, FromRow)]
@@ -54,6 +75,12 @@ struct PendingOrder {
     shop_id: Option<i64>,
     qrcode_id: Option<i64>,
     amount_cents: i64,
+}
+
+enum Confirmation {
+    Confirmed(PendingOrder),
+    Duplicate,
+    Unmatched,
 }
 
 async fn callback(
@@ -97,29 +124,37 @@ async fn callback(
         "verified listener callback"
     );
     let amount = parse_notification_amount(&channel.pay_type, &notification)?;
-    if let Some(order) = confirm_matching_order(&state, &channel, amount.cents()).await? {
-        state
-            .hub
-            .publish(
-                &order.out_trade_no,
-                PaymentEvent::Success {
-                    out_trade_no: order.out_trade_no.clone(),
-                    order_no: order.order_no.clone(),
-                    pay_amount: Money::from_cents(order.amount_cents)
-                        .signing_value()
-                        .to_owned(),
-                    message: "支付成功".into(),
-                },
-            )
-            .await;
-        spawn_delivery(state.clone(), order.order_no.clone());
-        tracing::info!(order_no = %order.order_no, "payment confirmed by listener callback");
-    } else {
-        tracing::warn!(
-            channel_id,
-            amount_cents = amount.cents(),
-            "listener callback matched no pending order"
-        );
+    match confirm_matching_order(&state, channel_id, &channel, amount.cents(), &notification)
+        .await?
+    {
+        Confirmation::Confirmed(order) => {
+            state
+                .hub
+                .publish(
+                    &order.out_trade_no,
+                    PaymentEvent::Success {
+                        out_trade_no: order.out_trade_no.clone(),
+                        order_no: order.order_no.clone(),
+                        pay_amount: Money::from_cents(order.amount_cents)
+                            .signing_value()
+                            .to_owned(),
+                        message: "支付成功".into(),
+                    },
+                )
+                .await;
+            spawn_delivery(state.clone(), order.order_no.clone());
+            tracing::info!(order_no = %order.order_no, "payment confirmed by listener callback");
+        }
+        Confirmation::Duplicate => {
+            tracing::info!(channel_id, "ignored duplicate listener callback");
+        }
+        Confirmation::Unmatched => {
+            tracing::warn!(
+                channel_id,
+                amount_cents = amount.cents(),
+                "listener callback matched no pending order"
+            );
+        }
     }
 
     Ok(Json(ApiResponse::success(())))
@@ -127,28 +162,51 @@ async fn callback(
 
 async fn confirm_matching_order(
     state: &AppState,
+    channel_id: i64,
     channel: &ListenerChannel,
     amount_cents: i64,
-) -> Result<Option<PendingOrder>, AppError> {
+    notification: &PayNotification,
+) -> Result<Confirmation, AppError> {
     let now = Utc::now().timestamp();
+    let fingerprint = listener_fingerprint(notification);
+    let mut transaction = state.pool.begin().await?;
+    let inserted = sqlx::query(
+        "INSERT INTO fp_listener_event \
+         (channel_id, fingerprint, receive_time, create_time) VALUES (?, ?, ?, ?) \
+         ON CONFLICT(channel_id, fingerprint) DO NOTHING",
+    )
+    .bind(channel_id)
+    .bind(&fingerprint)
+    .bind(&notification.receive_time)
+    .bind(now)
+    .execute(&mut *transaction)
+    .await?;
+    if inserted.rows_affected() == 0 {
+        transaction.rollback().await?;
+        return Ok(Confirmation::Duplicate);
+    }
+
     let order = sqlx::query_as::<_, PendingOrder>(
-        "SELECT order_no, out_trade_no, merchant_id, shop_id, qrcode_id, amount_cents \
-         FROM fp_pay_order \
-         WHERE merchant_id = ? AND pay_type = ? AND amount_cents = ? \
-           AND status = 0 AND expire_time > ? \
-         ORDER BY create_time ASC LIMIT 1",
+        "SELECT o.order_no, o.out_trade_no, o.merchant_id, o.shop_id, o.qrcode_id, \
+                o.amount_cents \
+         FROM fp_pay_order o \
+         JOIN fp_pay_qrcode q ON q.id = o.qrcode_id AND q.deleted = 0 \
+         WHERE o.merchant_id = ? AND o.pay_type = ? AND o.amount_cents = ? \
+           AND q.channel_id = ? AND o.status = 0 AND o.expire_time > ? \
+         ORDER BY o.create_time ASC, o.id ASC LIMIT 1",
     )
     .bind(channel.merchant_id)
     .bind(&channel.pay_type)
     .bind(amount_cents)
+    .bind(channel_id)
     .bind(now)
-    .fetch_optional(&state.pool)
+    .fetch_optional(&mut *transaction)
     .await?;
     let Some(order) = order else {
-        return Ok(None);
+        transaction.commit().await?;
+        return Ok(Confirmation::Unmatched);
     };
 
-    let mut transaction = state.pool.begin().await?;
     let updated = sqlx::query(
         "UPDATE fp_pay_order SET status = 1, pay_amount_cents = amount_cents, \
          pay_time = ?, update_time = ? WHERE order_no = ? AND status = 0",
@@ -159,13 +217,36 @@ async fn confirm_matching_order(
     .execute(&mut *transaction)
     .await?;
     if updated.rows_affected() == 0 {
-        transaction.rollback().await?;
-        return Ok(None);
+        transaction.commit().await?;
+        return Ok(Confirmation::Unmatched);
     }
 
     increment_totals(&mut transaction, &order, now).await?;
+    sqlx::query(
+        "UPDATE fp_listener_event SET order_no = ? \
+         WHERE channel_id = ? AND fingerprint = ?",
+    )
+    .bind(&order.order_no)
+    .bind(channel_id)
+    .bind(fingerprint)
+    .execute(&mut *transaction)
+    .await?;
     transaction.commit().await?;
-    Ok(Some(order))
+    Ok(Confirmation::Confirmed(order))
+}
+
+fn listener_fingerprint(notification: &PayNotification) -> String {
+    let mut digest = Sha256::new();
+    for field in [
+        &notification.package_name,
+        &notification.title,
+        &notification.msg,
+        &notification.receive_time,
+    ] {
+        digest.update(field.len().to_be_bytes());
+        digest.update(field.as_bytes());
+    }
+    STANDARD.encode(digest.finalize())
 }
 
 async fn increment_totals(
