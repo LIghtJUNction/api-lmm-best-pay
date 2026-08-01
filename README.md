@@ -174,14 +174,17 @@ https://<域名>[:TLS端口]/fastpay-server/api/notify/callback
 微信消息模板，将 `CHANNEL_ID` 替换为微信通道的实际数字 ID：
 
 ```json
-{"channelId":CHANNEL_ID,"packageName":"{{PACKAGE_NAME}}","title":"[title]","msg":"[msg]","receiveTime":"[receive_time]","timestamp":"[timestamp]","signatureAlgorithm":"Ed25519","sign":"[sign]"}
+{"channelId":CHANNEL_ID,"packageName":"{{PACKAGE_NAME}}","title":"[title]","msg":"[org_content]","receiveTime":"[receive_time]","timestamp":"[timestamp]","signatureAlgorithm":"Ed25519","sign":"[sign]"}
 ```
 
 支付宝消息模板，将 `CHANNEL_ID` 替换为支付宝通道的实际数字 ID：
 
 ```json
-{"channelId":CHANNEL_ID,"packageName":"{{PACKAGE_NAME}}","title":"[title]","msg":"[msg]","receiveTime":"[receive_time]","timestamp":"[timestamp]","signatureAlgorithm":"Ed25519","sign":"[sign]"}
+{"channelId":CHANNEL_ID,"packageName":"{{PACKAGE_NAME}}","title":"[title]","msg":"[org_content]","receiveTime":"[receive_time]","timestamp":"[timestamp]","signatureAlgorithm":"Ed25519","sign":"[sign]"}
 ```
+
+`msg` 必须使用 `[org_content]` 传递原始通知正文，不能替换为 `[msg]`；否则微信通知的
+`微信支付收款` 前缀可能丢失，FastPay 将无法解析到账金额。
 
 SmsForwarder 自动生成 `[timestamp]`，并用手机内的 Ed25519 私钥生成 `[sign]`，不要
 把它们换成固定值。签名原文会移除 `sign` 和空值，再按字段名排序并以 `key=value&...`

@@ -162,6 +162,7 @@ import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Connection, Plus, ChatDotRound, Wallet, CopyDocument } from '@element-plus/icons-vue'
 import { getChannelList, addChannel, updateChannel, updateChannelStatus, deleteChannel, getNotifyConfig, updateNotifyPublicKey } from '@/api'
+import { buildSmsForwarderTemplate } from '@/utils/smsforwarder.js'
 
 // 通道列表
 const channelList = ref([])
@@ -294,7 +295,7 @@ const handleViewTemplate = async (row) => {
   }
   
   // 生成模版
-  currentTemplate.value = `{"channelId":${row.id},"packageName":"{{PACKAGE_NAME}}","title":"[title]","msg":"[msg]","receiveTime":"[receive_time]","timestamp":"[timestamp]","signatureAlgorithm":"Ed25519","sign":"[sign]"}`
+  currentTemplate.value = buildSmsForwarderTemplate(row.id)
   
   templateVisible.value = true
 }

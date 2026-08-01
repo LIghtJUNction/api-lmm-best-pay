@@ -980,7 +980,7 @@ impl From<ChannelRow> for ChannelView {
             merchant_id: row.merchant_id,
             pay_type: row.pay_type,
             status: row.status,
-            template: row.template,
+            template: row.template.as_deref().map(normalize_channel_template),
             remark: row.remark,
             create_time: format_time(Some(row.create_time)),
             update_time: format_time(Some(row.update_time)),
@@ -1175,8 +1175,9 @@ async fn create_channel(
     let id = result.last_insert_rowid();
     let template = input
         .template
+        .as_deref()
         .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| default_channel_template(id));
+        .map_or_else(|| default_channel_template(id), normalize_channel_template);
     sqlx::query("UPDATE fp_merchant_channel SET template = ? WHERE id = ?")
         .bind(template)
         .bind(id)
@@ -1221,7 +1222,7 @@ async fn update_channel(
     )
     .bind(input.channel_name.trim())
     .bind(input.pay_type)
-    .bind(input.template)
+    .bind(input.template.as_deref().map(normalize_channel_template))
     .bind(input.remark)
     .bind(Utc::now().timestamp())
     .bind(id)
@@ -1329,8 +1330,33 @@ fn validate_pay_type(pay_type: &str) -> Result<(), AppError> {
 
 fn default_channel_template(id: i64) -> String {
     format!(
-        r#"{{"channelId":{id},"title":"[title]","msg":"[msg]","receiveTime":"[receive_time]","timestamp":"[timestamp]","sign":"[sign]"}}"#
+        r#"{{"channelId":{id},"title":"[title]","msg":"[org_content]","receiveTime":"[receive_time]","timestamp":"[timestamp]","sign":"[sign]"}}"#
     )
+}
+
+fn normalize_channel_template(template: &str) -> String {
+    template.replace("[msg]", "[org_content]")
+}
+
+#[cfg(test)]
+mod channel_template_tests {
+    use super::{default_channel_template, normalize_channel_template};
+
+    #[test]
+    fn default_template_should_forward_original_notification_content() {
+        assert_eq!(
+            default_channel_template(42),
+            r#"{"channelId":42,"title":"[title]","msg":"[org_content]","receiveTime":"[receive_time]","timestamp":"[timestamp]","sign":"[sign]"}"#
+        );
+    }
+
+    #[test]
+    fn legacy_template_should_be_normalized_before_being_returned() {
+        assert_eq!(
+            normalize_channel_template(r#"{"msg":"[msg]"}"#),
+            r#"{"msg":"[org_content]"}"#
+        );
+    }
 }
 
 #[derive(Debug, FromRow)]
