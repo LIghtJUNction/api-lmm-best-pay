@@ -14,10 +14,11 @@ use fastpay_server::{
 use http_body_util::BodyExt;
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde_json::Value;
+use sqlx::SqlitePool;
 use tempfile::TempDir;
 use tower::ServiceExt;
 
-async fn test_app() -> (axum::Router, TempDir, String) {
+async fn test_app() -> (axum::Router, SqlitePool, TempDir, String) {
     let directory = tempfile::tempdir().unwrap_or_else(|error| {
         panic!("temporary directory should be created: {error}");
     });
@@ -48,30 +49,35 @@ async fn test_app() -> (axum::Router, TempDir, String) {
     .await
     .unwrap_or_else(|error| panic!("merchant fixture should insert: {error}"));
     sqlx::query(
-        "INSERT INTO fp_shop (id, merchant_id, shop_no, shop_name, status) \
-         VALUES (1, 1, 'S10001', '测试店铺', 1)",
+        "INSERT INTO fp_shop (id, merchant_id, shop_no, shop_name, status) VALUES \
+         (1, 1, 'S10001', '测试店铺一', 1), \
+         (2, 1, 'S10002', '测试店铺二', 1)",
     )
     .execute(&pool)
     .await
     .unwrap_or_else(|error| panic!("shop fixture should insert: {error}"));
     sqlx::query(
         "INSERT INTO fp_merchant_channel \
-         (id, channel_name, merchant_id, pay_type, status) \
-         VALUES (1, '支付宝监听', 1, 'alipay', 1)",
+         (id, channel_name, merchant_id, pay_type, status) VALUES \
+         (1, '支付宝监听一', 1, 'alipay', 1), \
+         (2, '支付宝监听二', 1, 'alipay', 1), \
+         (3, '微信监听', 1, 'wxpay', 1)",
     )
     .execute(&pool)
     .await
     .unwrap_or_else(|error| panic!("channel fixture should insert: {error}"));
     sqlx::query(
         "INSERT INTO fp_pay_qrcode \
-         (id, merchant_id, channel_id, shop_id, pay_type, qrcode_url, status, sort_weight) \
-         VALUES (1, 1, 1, 1, 'alipay', 'https://qr.example.test/code', 1, 10)",
+         (id, merchant_id, channel_id, shop_id, pay_type, qrcode_url, status, sort_weight) VALUES \
+         (1, 1, 1, 1, 'alipay', 'https://qr.example.test/alipay-one', 1, 10), \
+         (2, 1, 2, 2, 'alipay', 'https://qr.example.test/alipay-two', 1, 10), \
+         (3, 1, 3, 1, 'wxpay', 'https://qr.example.test/wxpay', 1, 10)",
     )
     .execute(&pool)
     .await
     .unwrap_or_else(|error| panic!("QR fixture should insert: {error}"));
 
-    (app, directory, signing_keys.private_key)
+    (app, pool, directory, signing_keys.private_key)
 }
 
 fn sign_request(params: &BTreeMap<String, String>, private_key: &str) -> String {
@@ -79,9 +85,104 @@ fn sign_request(params: &BTreeMap<String, String>, private_key: &str) -> String 
         .unwrap_or_else(|error| panic!("test request should sign: {error}"))
 }
 
+async fn create_signed_order(
+    app: &axum::Router,
+    private_key: &str,
+    out_trade_no: &str,
+    shop_no: &str,
+    pay_type: &str,
+    amount: &str,
+) -> Value {
+    let timestamp = chrono::Utc::now().timestamp();
+    let params = BTreeMap::from([
+        ("merchantNo".into(), "M10001".into()),
+        ("outTradeNo".into(), out_trade_no.into()),
+        ("shopNo".into(), shop_no.into()),
+        ("payType".into(), pay_type.into()),
+        ("amount".into(), amount.into()),
+        ("subject".into(), "支付闭环测试".into()),
+        ("timestamp".into(), timestamp.to_string()),
+    ]);
+    let body = serde_json::json!({
+        "merchantNo": "M10001",
+        "outTradeNo": out_trade_no,
+        "shopNo": shop_no,
+        "payType": pay_type,
+        "amount": amount,
+        "subject": "支付闭环测试",
+        "timestamp": timestamp,
+        "sign": sign_request(&params, private_key)
+    });
+    let response = app
+        .clone()
+        .oneshot(
+            Request::post("/api/pay/create")
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap_or_else(|error| panic!("create request should build: {error}")),
+        )
+        .await
+        .unwrap_or_else(|error| panic!("create request should complete: {error}"));
+    let status = response.status();
+    let body = response
+        .into_body()
+        .collect()
+        .await
+        .unwrap_or_else(|error| panic!("create response should read: {error}"))
+        .to_bytes();
+    let json: Value = serde_json::from_slice(&body)
+        .unwrap_or_else(|error| panic!("create response should be JSON: {error}"));
+
+    assert_eq!(status, StatusCode::OK, "unexpected create response: {json}");
+    json
+}
+
+async fn send_listener_notification(
+    app: &axum::Router,
+    channel_id: impl Into<Value>,
+    package_name: &str,
+    title: &str,
+    message: &str,
+    receive_time: &str,
+) -> Value {
+    let timestamp = chrono::Utc::now().timestamp_millis().to_string();
+    let channel_id = channel_id.into();
+    let body = serde_json::json!({
+        "channelId": channel_id,
+        "packageName": package_name,
+        "title": title,
+        "msg": message,
+        "receiveTime": receive_time,
+        "timestamp": timestamp,
+        "sign": generate_listener_sign(&timestamp, "secret")
+    });
+    let response = app
+        .clone()
+        .oneshot(
+            Request::post("/api/notify/callback")
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap_or_else(|error| panic!("notify request should build: {error}")),
+        )
+        .await
+        .unwrap_or_else(|error| panic!("notify request should complete: {error}"));
+    let status = response.status();
+    let body = response
+        .into_body()
+        .collect()
+        .await
+        .unwrap_or_else(|error| panic!("notify response should read: {error}"))
+        .to_bytes();
+    let json: Value = serde_json::from_slice(&body)
+        .unwrap_or_else(|error| panic!("notify response should be JSON: {error}"));
+
+    assert_eq!(status, StatusCode::OK, "unexpected notify response: {json}");
+    json
+}
+
 #[tokio::test]
 async fn service_info_should_report_the_rust_sqlite_runtime() {
-    let (app, _directory, _private_key) = test_app().await;
+    let (app, _pool, _directory, _private_key) = test_app().await;
     let response = app
         .oneshot(
             Request::get("/fastpay-server/api/info")
@@ -112,7 +213,7 @@ async fn service_info_should_report_the_rust_sqlite_runtime() {
 
 #[tokio::test]
 async fn prefixed_service_root_should_report_the_rust_sqlite_runtime() {
-    let (app, _directory, _private_key) = test_app().await;
+    let (app, _pool, _directory, _private_key) = test_app().await;
     let response = app
         .oneshot(
             Request::get("/fastpay-server/")
@@ -143,7 +244,7 @@ async fn prefixed_service_root_should_report_the_rust_sqlite_runtime() {
 
 #[tokio::test]
 async fn create_order_should_return_at_least_ten_minutes_of_ttl() {
-    let (app, _directory, private_key) = test_app().await;
+    let (app, _pool, _directory, private_key) = test_app().await;
     let timestamp = chrono::Utc::now().timestamp();
     let params = BTreeMap::from([
         ("merchantNo".into(), "M10001".into()),
@@ -195,7 +296,7 @@ async fn create_order_should_return_at_least_ten_minutes_of_ttl() {
 
 #[tokio::test]
 async fn create_order_should_reject_invalid_signature_without_writing_order() {
-    let (app, _directory, _private_key) = test_app().await;
+    let (app, pool, _directory, _private_key) = test_app().await;
     let body = serde_json::json!({
         "merchantNo": "M10001",
         "outTradeNo": "ORDER-BAD-SIGN",
@@ -224,13 +325,22 @@ async fn create_order_should_reject_invalid_signature_without_writing_order() {
         .to_bytes();
     let json: Value = serde_json::from_slice(&body)
         .unwrap_or_else(|error| panic!("response should be JSON: {error}"));
+    let order_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM fp_pay_order WHERE out_trade_no = 'ORDER-BAD-SIGN'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap_or_else(|error| panic!("order count should read: {error}"));
 
-    assert_eq!(json["message"], "签名验证失败");
+    assert_eq!(
+        (json["message"].as_str(), order_count),
+        (Some("签名验证失败"), 0)
+    );
 }
 
 #[tokio::test]
 async fn signed_listener_callback_should_atomically_confirm_matching_order() {
-    let (app, _directory, private_key) = test_app().await;
+    let (app, _pool, _directory, private_key) = test_app().await;
     let timestamp = chrono::Utc::now().timestamp();
     let params = BTreeMap::from([
         ("merchantNo".into(), "M10001".into()),
@@ -313,4 +423,164 @@ async fn signed_listener_callback_should_atomically_confirm_matching_order() {
         .unwrap_or_else(|error| panic!("query response should be JSON: {error}"));
 
     assert_eq!(query_json["data"]["status"], 1);
+}
+
+#[tokio::test]
+async fn listener_callback_should_only_confirm_an_order_from_its_channel() {
+    let (app, pool, _directory, private_key) = test_app().await;
+    create_signed_order(
+        &app,
+        &private_key,
+        "ORDER-CHANNEL-ONE",
+        "S10001",
+        "alipay",
+        "7.77",
+    )
+    .await;
+    create_signed_order(
+        &app,
+        &private_key,
+        "ORDER-CHANNEL-TWO",
+        "S10002",
+        "alipay",
+        "7.77",
+    )
+    .await;
+
+    send_listener_notification(
+        &app,
+        2,
+        "com.eg.android.AlipayGphone",
+        "你已成功收款7.77元（新顾客消费）",
+        "支付宝到账",
+        "2026-08-01 10:00:01",
+    )
+    .await;
+
+    let statuses: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT out_trade_no, status FROM fp_pay_order \
+         WHERE out_trade_no IN ('ORDER-CHANNEL-ONE', 'ORDER-CHANNEL-TWO') \
+         ORDER BY out_trade_no",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap_or_else(|error| panic!("order statuses should read: {error}"));
+
+    assert_eq!(
+        statuses,
+        vec![
+            ("ORDER-CHANNEL-ONE".into(), 0),
+            ("ORDER-CHANNEL-TWO".into(), 1),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn repeated_listener_notification_should_not_confirm_a_second_order() {
+    let (app, pool, _directory, private_key) = test_app().await;
+    create_signed_order(
+        &app,
+        &private_key,
+        "ORDER-REPLAY-ONE",
+        "S10001",
+        "alipay",
+        "9.99",
+    )
+    .await;
+    create_signed_order(
+        &app,
+        &private_key,
+        "ORDER-REPLAY-TWO",
+        "S10001",
+        "alipay",
+        "9.99",
+    )
+    .await;
+
+    for _ in 0..2 {
+        send_listener_notification(
+            &app,
+            1,
+            "com.eg.android.AlipayGphone",
+            "你已成功收款9.99元（新顾客消费）",
+            "支付宝到账",
+            "2026-08-01 10:00:02",
+        )
+        .await;
+    }
+
+    let paid_order_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM fp_pay_order \
+         WHERE out_trade_no LIKE 'ORDER-REPLAY-%' AND status = 1",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap_or_else(|error| panic!("paid order count should read: {error}"));
+
+    assert_eq!(paid_order_count, 1);
+}
+
+#[tokio::test]
+async fn wechat_listener_notification_should_complete_the_payment_flow() {
+    let (app, pool, _directory, private_key) = test_app().await;
+    create_signed_order(
+        &app,
+        &private_key,
+        "ORDER-WECHAT",
+        "S10001",
+        "wxpay",
+        "6.66",
+    )
+    .await;
+
+    send_listener_notification(
+        &app,
+        3,
+        "com.tencent.mm",
+        "微信收款助手",
+        "微信支付收款6.66元",
+        "2026-08-01 10:00:03",
+    )
+    .await;
+
+    let status: i64 =
+        sqlx::query_scalar("SELECT status FROM fp_pay_order WHERE out_trade_no = 'ORDER-WECHAT'")
+            .fetch_one(&pool)
+            .await
+            .unwrap_or_else(|error| panic!("WeChat order status should read: {error}"));
+
+    assert_eq!(status, 1);
+}
+
+#[tokio::test]
+async fn listener_callback_should_accept_a_legacy_quoted_channel_id() {
+    let (app, pool, _directory, private_key) = test_app().await;
+    create_signed_order(
+        &app,
+        &private_key,
+        "ORDER-LEGACY-CHANNEL-ID",
+        "S10001",
+        "alipay",
+        "5.55",
+    )
+    .await;
+
+    send_listener_notification(
+        &app,
+        "1",
+        "com.eg.android.AlipayGphone",
+        "你已成功收款5.55元（新顾客消费）",
+        "支付宝到账",
+        "2026-08-01 10:00:04",
+    )
+    .await;
+
+    let status: i64 = sqlx::query_scalar(
+        "SELECT status FROM fp_pay_order WHERE out_trade_no = 'ORDER-LEGACY-CHANNEL-ID'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap_or_else(|error| panic!("legacy-template order status should read: {error}"));
+
+    assert_eq!(status, 1);
 }
